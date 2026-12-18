@@ -1,0 +1,33 @@
+{
+  "organism_id": "8f7a64bdab46",
+  "parent_id": null,
+  "generation": 0,
+  "architecture": {
+    "d_model": 64,
+    "n_heads": 4,
+    "n_layers": 2,
+    "d_ff": 256,
+    "max_seq_len": 128,
+    "dropout": 0.1,
+    "vocab_size": 23
+  },
+  "tokenizer_revision": "65297d84d4af",
+  "datasets": [],
+  "mutations": [],
+  "metrics": {
+    "train_loss": 0.0,
+    "eval_loss": 3.1637814044952393,
+    "vocab_size": 23,
+    "parameters": 109248,
+    "corpus_documents": 1,
+    "new_tokens": 0,
+    "samples": [
+      "por por cresce cresce cresce cresce capacidades. padrões. aprende e",
+      "novas organismo cresce conhecimento. conhecimento. organismo cresce cresce experiência formam por",
+      "conecta Memória Memória conhecimento. aprende A novas A A A"
+    ],
+    "parameter_count": 109248,
+    "layers": 2,
+    "d_model": 64
+  }
+}

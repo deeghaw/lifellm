@@ -1,0 +1,29 @@
+{
+  "organisms": {
+    "74d45ec48a8e": {
+      "generation": 0,
+      "parent": null,
+      "path": "runs\\organism\\checkpoints\\74d45ec48a8e",
+      "parameters": 109248
+    },
+    "257901ac027b": {
+      "generation": 0,
+      "parent": null,
+      "path": "runs\\organism\\checkpoints\\257901ac027b",
+      "parameters": 109248
+    },
+    "8f7a64bdab46": {
+      "generation": 0,
+      "parent": null,
+      "path": "runs\\organism\\checkpoints\\8f7a64bdab46",
+      "parameters": 109248
+    },
+    "d33942a088f6": {
+      "generation": 0,
+      "parent": null,
+      "path": "runs\\organism\\checkpoints\\d33942a088f6",
+      "parameters": 109248
+    }
+  },
+  "lineage": []
+}

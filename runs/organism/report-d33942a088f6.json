@@ -1,0 +1,16 @@
+{
+  "train_loss": 0.0,
+  "eval_loss": 3.1646006107330322,
+  "vocab_size": 23,
+  "parameters": 109248,
+  "corpus_documents": 1,
+  "new_tokens": 0,
+  "samples": [
+    "linguagem linguagem A A aprende formam linguagem e linguagem e e cresce",
+    "cresce linguagem formam gerações. capacidades. capacidades. O formam experiência experiência O",
+    "cresce formam e e organismo artificial linguagem artificial experiência formam O O"
+  ],
+  "parameter_count": 109248,
+  "layers": 2,
+  "d_model": 64
+}

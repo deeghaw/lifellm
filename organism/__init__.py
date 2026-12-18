@@ -1,0 +1,1 @@
+{"__init__.py":"","core/__init__.py":"","neural/__init__.py":"","learning/__init__.py":"","cognition/__init__.py":"","knowledge/__init__.py":"","evolution/__init__.py":"","storage/__init__.py":"","interface/__init__.py":""}
