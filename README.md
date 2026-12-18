@@ -38,6 +38,48 @@ Para executar múltiplas gerações automaticamente:
 python main.py evolve --data data/curriculum --cycles 3 --steps 100
 ```
 
+Para modo contínuo de desenvolvimento até interrupção manual:
+
+```bash
+python main.py develop --data data/curriculum --steps 100 --mature-steps 50 --grow-every 3
+```
+
+Para baixar o dump da Wikipédia em português (retomável):
+
+```bash
+python main.py fetch-dump
+```
+
+Para usar o dump mastigado aos poucos (URL ou arquivo local):
+
+```bash
+python main.py develop --data data/curriculum data/wikipedia --wiki-dump data/dumps/ptwiki-latest-pages-articles-multistream.xml.bz2 --wiki-per-cycle 20 --wiki-growth 2 --steps 100
+```
+
+O progresso do dump fica em `runs/organism/wiki_work/` e os artigos liberados em `data/wikipedia/feed-*.txt`.
+
+O comando `develop` executa treinamento, maturação e crescimento no mesmo organismo.
+
+O ID da geração atual é salvo em `runs/organism/current.json`. Consulte com:
+
+```bash
+python main.py current
+```
+
+O modo contínuo mantém uma única entidade acumulativa: o mesmo checkpoint é atualizado a cada rodada, sem criar novos IDs. O histórico de métricas fica dentro do checkpoint.
+
+Para treinar o organismo atual sem informar o ID:
+
+```bash
+python main.py cycle --data data/curriculum --steps 100
+```
+
+Para crescer o organismo atual:
+
+```bash
+python main.py grow --layers 1
+```
+
 Para baixar artigos da Wikipédia em português:
 
 ```bash

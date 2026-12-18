@@ -15,7 +15,13 @@ def test_model_forward_generate():
     ids=m.generate([1,2,3],max_new=3); assert len(ids)==3
 
 def test_tokenizer_roundtrip():
-    t=Tokenizer(); t.grow(["o gato come peixe"],10); assert "gato" in t.decode(t.encode("o gato"))
+    t=Tokenizer(); t.grow(["o gato come peixe"],10); t.grow_characters(["o gato come peixe"]); assert "gato" in t.decode(t.encode("o gato"))
+
+def test_tokenizer_subword_fallback():
+    t=Tokenizer(); docs=["a fotossíntese produz oxigênio"]*3
+    t.grow(docs,100); t.grow_characters(docs); t.grow_ngrams(docs,200)
+    ids=t.encode("fotossintese")
+    assert t.vocab["<unk>"] not in ids
 
 def test_curriculum_paths():
     paths=curriculum_paths("data/curriculum"); assert "matematica" in paths and "ciencias" in paths
@@ -27,3 +33,7 @@ def test_replay_buffer():
 def test_growth_and_lineage():
     with tempfile.TemporaryDirectory() as d:
         store=CheckpointStore(Path(d)); f=OrganismFactory(store); m,g,t=f.genesis({"vocab_size":10,"d_model":16,"n_heads":2,"n_layers":1,"d_ff":32,"max_seq_len":16,"dropout":0.0},["um dois três"]); old=g.organism_id; child,gg,_=f.evolve(old,{"mode":"layers","delta":1}); assert gg.generation==1 and gg.parent_id==old and child.config.n_layers==2
+
+def test_single_organism_cycle():
+    with tempfile.TemporaryDirectory() as d:
+        lc=Lifecycle(d); lc.genesis(["data/curriculum"]); first=lc.current_id(); model,genome,metrics=lc.cycle(first,["data/curriculum"],steps=10); assert genome.organism_id==first

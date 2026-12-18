@@ -10,7 +10,7 @@ from ..storage.checkpoints import CheckpointStore, Genome
 class OrganismFactory:
     def __init__(self,store:CheckpointStore): self.store=store
     def genesis(self,architecture:dict,vocabulary_documents:list[str]|None=None)->tuple[OrganismModel,Genome,Tokenizer]:
-        tokenizer=Tokenizer(); tokenizer.grow(vocabulary_documents or ["<pad> <bos> <eos> <unk>"],100000); architecture={**architecture,"vocab_size":len(tokenizer.vocab)}
+        tokenizer=Tokenizer(); vocab_docs=vocabulary_documents or ["<pad> <bos> <eos> <unk> <wb>"]; tokenizer.grow(vocab_docs,100000); tokenizer.grow_characters(vocab_docs); tokenizer.grow_ngrams(vocab_docs,1000); architecture={**architecture,"vocab_size":len(tokenizer.vocab)}
         model=OrganismModel(**architecture); genome=Genome(uuid.uuid4().hex[:12],None,0,architecture,tokenizer.revision); d=self.store.save_generation(model,genome,tokenizer,{"stage":"genesis"}); return model,genome,tokenizer
     def evolve(self,parent_id:str,mutation:dict)->tuple[OrganismModel,Genome,Tokenizer]:
         model,genome,tokenizer,_=self.store.load_generation(parent_id)

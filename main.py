@@ -1,26 +1,52 @@
 from __future__ import annotations
 import argparse, json
+from pathlib import Path
 from organism.core.lifecycle import Lifecycle
 from organism.evolution.engine import run_generations
 from organism.knowledge.wikipedia import download_topic
+from organism.knowledge.wikidump import download_dump, DEFAULT_DUMP_URL
 from organism.cognition.dialogue import chat
 
 def main():
     p=argparse.ArgumentParser(description="ORGANISM development platform"); sub=p.add_subparsers(dest="cmd",required=True)
     g=sub.add_parser("genesis"); g.add_argument("--data",nargs="+",required=True); g.add_argument("--out",default="runs/organism"); g.add_argument("--steps",type=int,default=100)
-    c=sub.add_parser("cycle"); c.add_argument("--parent",required=True); c.add_argument("--data",nargs="+",required=True); c.add_argument("--out",default="runs/organism"); c.add_argument("--steps",type=int,default=100)
-    gr=sub.add_parser("grow"); gr.add_argument("--parent",required=True); gr.add_argument("--out",default="runs/organism"); gr.add_argument("--layers",type=int,default=1)
+    c=sub.add_parser("cycle"); c.add_argument("--parent",default=None); c.add_argument("--data",nargs="+",required=True); c.add_argument("--out",default="runs/organism"); c.add_argument("--steps",type=int,default=100)
+    gr=sub.add_parser("grow"); gr.add_argument("--out",default="runs/organism"); gr.add_argument("--layers",type=int,default=1)
     ch=sub.add_parser("chat"); ch.add_argument("--checkpoint",required=True); ch.add_argument("--message",required=True)
-    e=sub.add_parser("evolve"); e.add_argument("--data",nargs="+",required=True); e.add_argument("--out",default="runs/organism"); e.add_argument("--cycles",type=int,default=3); e.add_argument("--steps",type=int,default=100); e.add_argument("--grow-every",type=int,default=1)
+    e=sub.add_parser("evolve"); e.add_argument("--data",nargs="+",required=True); e.add_argument("--out",default="runs/organism"); e.add_argument("--cycles",type=int,default=None); e.add_argument("--steps",type=int,default=100); e.add_argument("--grow-every",type=int,default=1); e.add_argument("--wiki-dump",default=None); e.add_argument("--wiki-per-cycle",type=int,default=20); e.add_argument("--wiki-growth",type=int,default=0)
+    d=sub.add_parser("develop"); d.add_argument("--data",nargs="+",required=True); d.add_argument("--out",default="runs/organism"); d.add_argument("--steps",type=int,default=100); d.add_argument("--mature-steps",type=int,default=50); d.add_argument("--grow-every",type=int,default=3); d.add_argument("--cycles",type=int,default=None); d.add_argument("--max-layers",type=int,default=64); d.add_argument("--max-d-model",type=int,default=512); d.add_argument("--wiki-dump",default=None); d.add_argument("--wiki-per-cycle",type=int,default=20); d.add_argument("--wiki-growth",type=int,default=0)
     w=sub.add_parser("wikipedia"); w.add_argument("--query",required=True); w.add_argument("--out",default="data/wikipedia"); w.add_argument("--pages",type=int,default=5)
+    fd=sub.add_parser("fetch-dump"); fd.add_argument("--url",default=DEFAULT_DUMP_URL); fd.add_argument("--out",default="data/dumps")
+    cu=sub.add_parser("current"); cu.add_argument("--out",default="runs/organism")
     a=p.parse_args()
+    if a.cmd=="fetch-dump":
+        dest=Path(a.out)/Path(a.url).name; print(json.dumps({"file":str(download_dump(a.url,dest))},ensure_ascii=False)); return
     if a.cmd=="wikipedia": print(json.dumps({"files":[str(x) for x in download_topic(a.query,a.out,a.pages)]},ensure_ascii=False)); return
+    if a.cmd=="current": print(Lifecycle(a.out).current_id() or ""); return
     if a.cmd=="chat": print(chat(a.checkpoint,a.message)); return
+    def _lc():
+        lc=Lifecycle(a.out,max_layers=getattr(a,"max_layers",64),max_d_model=getattr(a,"max_d_model",512))
+        if getattr(a,"wiki_dump",None):
+            src=a.wiki_dump
+            if src.startswith("http"):
+                src=str(download_dump(src,Path("data/dumps")/Path(src.split("?")[0]).name))
+            lc.attach_dump(src,Path("data/wikipedia"),a.wiki_per_cycle,a.wiki_growth)
+        return lc
+    if a.cmd=="develop":
+        lc=_lc(); results=lc.develop(a.data,a.steps,a.mature_steps,a.grow_every,a.cycles); print(json.dumps(results,ensure_ascii=False)); return
     if a.cmd=="evolve":
-        lc=Lifecycle(a.out); results=lc.evolve_cycles(a.data,a.cycles,a.steps,a.grow_every); print(json.dumps(results,ensure_ascii=False)); return
+        lc=_lc()
+        if a.cycles is None:
+            results=lc.continuous(a.data,a.steps,a.grow_every)
+        else:
+            results=lc.evolve_cycles(a.data,a.cycles,a.steps,a.grow_every)
+        print(json.dumps(results,ensure_ascii=False)); return
     lc=Lifecycle(a.out)
     if a.cmd=="genesis":
         model,genome,tokenizer=lc.genesis(a.data); _,genome,metrics=lc.cycle(genome.organism_id,a.data,a.steps); print(json.dumps({"id":genome.organism_id,"metrics":metrics},ensure_ascii=False))
-    elif a.cmd=="cycle": model,genome,metrics=lc.cycle(a.parent,a.data,a.steps); print(json.dumps({"id":genome.organism_id,"metrics":metrics},ensure_ascii=False))
-    elif a.cmd=="grow": model,genome,tokenizer=lc.grow(a.parent,{"mode":"layers","delta":a.layers}); print(json.dumps({"id":genome.organism_id,"parent":genome.parent_id,"layers":model.config.n_layers},ensure_ascii=False))
+    elif a.cmd=="cycle":
+        parent=a.parent or lc.current_id()
+        if parent is None: raise SystemExit("Nenhum organismo atual. Execute genesis ou evolua primeiro.")
+        model,genome,metrics=lc.cycle(parent,a.data,a.steps); print(json.dumps({"id":genome.organism_id,"generation":genome.generation,"metrics":metrics},ensure_ascii=False))
+    elif a.cmd=="grow": model,genome,tokenizer=lc.grow_current({"mode":"layers","delta":a.layers}); print(json.dumps({"id":genome.organism_id,"generation":genome.generation,"layers":model.config.n_layers},ensure_ascii=False))
 if __name__=="__main__": main()

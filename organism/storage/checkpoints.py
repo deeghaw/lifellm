@@ -25,7 +25,11 @@ class CheckpointStore:
     def save_generation(self,organism:OrganismModel,genome:Genome,tokenizer:Tokenizer,optimizer:torch.optim.Optimizer|None=None,scheduler:torch.optim.lr_scheduler._LRScheduler|None=None,extra:dict|None=None)->Path:
         directory=self.root/genome.organism_id; directory.mkdir(parents=True,exist_ok=True)
         model_path=directory/"model.pt"; temp=model_path.with_suffix(".tmp"); torch.save({"state_dict":organism.state_dict(),"config":organism.config},temp); os.replace(temp,model_path)
-        genome.metrics.update(extra or {}); genome.save(directory/"genome.json"); tokenizer.save(directory/"tokenizer.json")
+        if extra:
+            for key,value in extra.items():
+                if key=="history" and isinstance(value,list): genome.metrics.setdefault("history",[]).extend(value)
+                else: genome.metrics[key]=value
+        genome.save(directory/"genome.json"); tokenizer.save(directory/"tokenizer.json")
         if optimizer and scheduler: torch.save({"optimizer":optimizer.state_dict(),"scheduler":scheduler.state_dict(),"step":getattr(optimizer,"global_step",0)},directory/"training.pt")
         self.registry["organisms"][genome.organism_id]={"generation":genome.generation,"parent":genome.parent_id,"path":str(directory),"parameters":organism.parameter_count()}; self._save_registry()
         return directory
