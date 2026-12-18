@@ -5,7 +5,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 DEFAULT_DUMP_URL="https://dumps.wikimedia.org/ptwiki/latest/ptwiki-latest-pages-articles-multistream.xml.bz2"
-USER_AGENT="ORGANISM-Research/0.1 (educational experiment)"
+USER_AGENT="ORGANISM-Research/0.2 (https://github.com/deeghaw/lifellm)"
 
 _MARKUP=re.compile(r"\{\{[^{}]*\}\}|\[\[([^\]|]*\|)?([^\]]*)\]\]|<ref[^>]*>.*?</ref>|<ref[^>]*/>|'{2,5}")
 

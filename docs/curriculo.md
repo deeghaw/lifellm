@@ -1,6 +1,25 @@
 # Currículo de desenvolvimento
 
-O ORGANISM agora possui um currículo inicial com cinco domínios:
+## Ciclo principal: programação e infraestrutura de redes
+
+O treinamento contínuo prioriza as trilhas técnicas em português `programacao` e `infra_redes`, além de prática intensiva de diálogo técnico. Programação e redes recebem peso 1,8 cada; diálogo recebe peso 2,4 para ensinar a responder perguntas em português sobre essas áreas.
+
+Os materiais locais em `data/curriculum/programacao/` cobrem fundamentos, Python, engenharia de software e programação de rede. `data/curriculum/infra_redes/` cobre TCP/IP, endereçamento IPv4/IPv6, serviços, operação, segurança defensiva e diagnóstico. As páginas adquiridas ficam em subpastas `fontes/` com metadados e atribuição da URL de origem.
+
+O ciclo `develop` busca quatro páginas técnicas por padrão, alternando entre documentação oficial do Python, MDN, NIC.br/IPv6.br e CERT.br. O cursor é salvo em `runs/organism/technical_work/sources.json`; a aquisição mantém o domínio do documento e respeita pausas solicitadas pelo servidor. A interface Windows permite alterar o lote ou desativar essa fonte.
+
+Os temas padrão da Wikipédia também foram trocados por programação, Linux, redes, TCP/IP, IPv6, DNS, roteamento e segurança de redes. A carga de livros e artigos gerais fica menor que a carga das trilhas técnicas.
+
+## Fontes técnicas
+
+- Python: [tutorial em português](https://docs.python.org/pt-br/3/tutorial/), [sockets](https://docs.python.org/pt-br/3/library/socket.html), [endereços IP](https://docs.python.org/pt-br/3/library/ipaddress.html) e [asyncio](https://docs.python.org/pt-br/3/library/asyncio.html).
+- Protocolos web: [documentação HTTP em português da MDN](https://developer.mozilla.org/pt-BR/docs/Web/HTTP), incluindo visão geral, métodos e códigos de status.
+- IPv6 e infraestrutura da Internet no Brasil: [IPv6.br / NIC.br](https://ipv6.br/), com materiais de endereçamento, operação e laboratórios.
+- Segurança de rede: [CERT.br](https://cartilha.cert.br/), incluindo boas práticas para redes e equipamentos.
+
+O forrageador só baixa páginas de uma lista fixa dessas fontes. Cada arquivo preserva a URL de origem e tem um arquivo `.metadata.json` com data e hash. A pasta dinâmica `fontes/` fica fora do git; os materiais curriculares escritos e os links de referência permanecem versionados.
+
+O currículo inclui os domínios de linguagem, diálogo, programação, infraestrutura de redes, semântica, raciocínio, matemática, ciências e livros:
 
 - `linguagem`: frases básicas, vocabulário e gramática simples.
 - `semantica`: conceitos, relações e significado.
@@ -10,7 +29,7 @@ O ORGANISM agora possui um currículo inicial com cinco domínios:
 - `raciocinio`: 12.000 exemplos gerados por `tools/generate_reasoning.py` — aritmética contextual, silogismos, analogias semânticas, sinonímia, negação e ordenação.
 - `semantica/gerado/`: ~20 mil exemplos de `tools/generate_curriculum.py` — sinônimos, antônimos, categorias, analogias, definições e hiperônimos.
 - `matematica/gerado/`: ~30 mil exemplos de `tools/generate_curriculum.py` — operações, tabuada, problemas, frações, porcentagem, sequências e comparação.
-- `linguagem/gerado/`, `dialogo/gerado/`, `ciencias/gerado/`: frases, perguntas, pares QA e fatos científicos do mesmo gerador — antes eram arquivos-semente de poucas linhas e os estágios eram pulados no treino.
+- `dialogo/gerado/`: pares QA conversacionais e técnicos, no formato usado pela aba Chat.
 - `livros`: capítulos extraídos dos 578 e-books locais (`.epub`), liberados aos poucos pelo forrageador EPUB — um pedaço por ciclo, em ordem, até o acervo acabar.
 
 Para regenerar os corpus de raciocínio e de semântica/matemática:
@@ -18,7 +37,10 @@ Para regenerar os corpus de raciocínio e de semântica/matemática:
 ```powershell
 python tools/generate_reasoning.py
 python tools/generate_curriculum.py
+python tools/generate_dialogue.py
 ```
+
+O gerador de diálogo produz pares em português com o formato `Pergunta: ... Resposta: ...`, incluindo programação, Python e redes. O chat usa o mesmo prefixo durante a geração. O ciclo registra a perda de validação do domínio `dialogo`, e a interface mostra esse valor em um cartão separado da avaliação geral. A maturação mantém exemplos de diálogo, programação e redes no replay para não deixar essas habilidades desaparecerem entre ciclos.
 
 Os arquivos gerados ficam em `data/curriculum/<dominio>/gerado/` (ou `raciocinio/`) e são ignorados pelo git — regenere após um clone limpo.
 

@@ -4,6 +4,8 @@
 !/data/curriculum/
 /data/curriculum/raciocinio/
 /data/curriculum/**/gerado/
+/data/curriculum/programacao/fontes/
+/data/curriculum/infra_redes/fontes/
 
 # Segredos e ambiente
 .env

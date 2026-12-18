@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import hashlib, json, random
 import os
-from ..knowledge.corpus import Corpus, Document
+from ..knowledge.corpus import Corpus, Document, REPLACED_DIALOGUE_REPLAY_SUFFIXES
 
 @dataclass
 class ReplayBuffer:
@@ -30,6 +30,31 @@ class ReplayBuffer:
         if len(self.entries)>self.max_entries:
             self.entries=self.entries[-self.max_entries:]; changed=True
         if changed: self.save()
+    def prune_legacy_dialogue(self)->int:
+        suffixes=tuple(s.casefold() for s in REPLACED_DIALOGUE_REPLAY_SUFFIXES)
+        kept=[entry for entry in self.entries if not any(str(entry.get("source","" )).replace("\\","/").casefold().endswith(suffix) for suffix in suffixes)]
+        removed=len(self.entries)-len(kept)
+        if removed:
+            self.entries=kept; self.save()
+        return removed
+    def sample_stratified(self,limit:int=1000,quotas:dict[str,int]|None=None)->list[Document]:
+        """Keep priority domains present during replay-based maturation."""
+        quotas=quotas or {}
+        selected=[]; selected_digests=set()
+        by_domain={}
+        for entry in self.entries:
+            by_domain.setdefault(entry.get("domain","geral"),[]).append(entry)
+        for domain,count in quotas.items():
+            candidates=by_domain.get(domain,[]).copy(); random.shuffle(candidates)
+            for entry in candidates[:count]:
+                digest=entry.get("content_digest") or hashlib.sha256(entry.get("text","").encode()).hexdigest()
+                if digest not in selected_digests:
+                    selected.append(entry); selected_digests.add(digest)
+        remaining=[entry for entry in self.entries if (entry.get("content_digest") or hashlib.sha256(entry.get("text","").encode()).hexdigest()) not in selected_digests]
+        random.shuffle(remaining)
+        selected.extend(remaining[:max(0,limit-len(selected))])
+        random.shuffle(selected)
+        return [Document(e["text"],e.get("source","replay"),e.get("domain","geral")) for e in selected[:limit]]
     def sample(self,limit:int=1000)->list[Document]:
         entries=self.entries.copy(); random.shuffle(entries); return [Document(e["text"],e.get("source","replay"),e.get("domain","geral")) for e in entries[:limit]]
     def save(self):

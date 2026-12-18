@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "data" / "curriculum" / "dialogo" / "gerado" / "conversa_qa.jsonl"
+LEGACY_FILES = (
+    ROOT / "data" / "curriculum" / "dialogo" / "gerado" / "qa.jsonl",
+    ROOT / "data" / "curriculum" / "linguagem" / "gerado" / "dialogo.txt",
+    ROOT / "data" / "curriculum" / "linguagem" / "gerado" / "perguntas.txt",
+    ROOT / "data" / "curriculum" / "linguagem" / "gerado" / "frases.txt",
+)
+
+
+EXAMPLES = [
+    ("Oi", "Olá! Posso ajudar com programação ou infraestrutura de redes. O que você precisa?"),
+    ("Olá", "Olá! Estou pronto para ajudar com programação e redes. Qual é a sua dúvida?"),
+    ("Oi, tudo bem?", "Olá! Estou pronto para ajudar com programação e infraestrutura de redes. O que você precisa?"),
+    ("Você fala português?", "Sim. Vou responder em português claro e explicar os termos técnicos quando forem necessários."),
+    ("Em que assuntos você pode me ajudar?", "Posso ajudar com Python, programação, Linux, protocolos e diagnóstico de redes."),
+    ("Pode explicar em etapas?", "Claro. Vou dividir a solução em etapas, explicar cada uma e indicar como verificar o resultado."),
+    ("O que você faz quando falta informação?", "Vou dizer qual informação está faltando e perguntar o necessário antes de assumir detalhes."),
+    ("Você sabe a resposta com certeza?", "Vou separar o que sei do que estou supondo. Se eu não tiver segurança, vou dizer isso e indicar como confirmar."),
+    ("Como posso descrever um erro?", "Envie a mensagem completa, o comando executado, o resultado esperado e o sistema ou versão envolvidos."),
+    ("Pode revisar este código?", "Sim. Envie o trecho e diga o que ele deveria fazer. Vou procurar erros, casos limite, segurança e clareza."),
+    ("Como faço uma pergunta melhor?", "Diga o objetivo, o que já tentou, o erro observado e as restrições de ambiente. Isso ajuda a propor passos reproduzíveis."),
+    ("Obrigado pela ajuda.", "Por nada! Se quiser, posso explicar algum passo ou adaptar a solução ao seu ambiente."),
+    ("Como defino uma função em Python?", "Use `def nome(parametros):` e indente o corpo. Retorne o resultado com `return` e escolha um nome que descreva a tarefa."),
+    ("Qual é a diferença entre lista e dicionário em Python?", "Uma lista guarda itens em sequência e é acessada por índice. Um dicionário associa chaves a valores e é acessado pela chave."),
+    ("Como leio um arquivo de texto em UTF-8?", "Use `Path(caminho).read_text(encoding='utf-8')` ou `open(caminho, encoding='utf-8')`. Para arquivos grandes, leia em partes."),
+    ("Como leio um arquivo JSON em Python?", "Abra o arquivo em UTF-8 e use `json.load(arquivo)`. Valide as chaves e os tipos antes de usar os valores."),
+    ("Como trato uma exceção em Python?", "Capture o tipo específico de erro que pode ser tratado. Registre contexto útil e não esconda a falha com um `except` vazio."),
+    ("Para que serve um ambiente virtual Python?", "Ele isola as dependências de um projeto das demais instalações. Crie-o com `python -m venv .venv` e instale pacotes nesse ambiente."),
+    ("Como instalo um pacote no ambiente do projeto?", "Ative o ambiente virtual e execute `python -m pip install nome-do-pacote`. Registre as dependências para reproduzir a instalação."),
+    ("Como testo uma função pequena?", "Escreva casos para a entrada comum, os limites e os erros esperados. Em Python, `unittest` e `pytest` podem automatizar essas verificações."),
+    ("Como começo a depurar um programa?", "Reproduza a falha, reduza o caso, confira entradas e estado e teste uma hipótese por vez. Preserve a mensagem de erro completa."),
+    ("Como valido uma entrada antes de usá-la?", "Verifique tipo, formato, tamanho e intervalo na fronteira do sistema. Rejeite valores inválidos com uma mensagem que indique como corrigir."),
+    ("Como registro eventos de um programa Python?", "Use o módulo `logging` com níveis como INFO, WARNING e ERROR. Nunca inclua senhas, tokens ou dados pessoais nos logs."),
+    ("Como executo um programa externo com segurança?", "Use `subprocess.run` com uma lista de argumentos, `shell=False` e um timeout. Não concatene entrada do usuário em um comando de shell."),
+    ("Como faço uma chamada HTTP resiliente?", "Defina timeout, confira o código de status, limite as tentativas e use espera exponencial. Para HTTP 429, respeite `Retry-After`."),
+    ("Como verifico um endereço IPv4 em Python?", "Use `ipaddress.ip_address(valor)` e trate `ValueError`. Para validar uma rede CIDR, use `ipaddress.ip_network(prefixo, strict=True)`."),
+    ("Quando uso programação assíncrona?", "Use `asyncio` quando muitas tarefas aguardam I/O e as bibliotecas oferecem APIs assíncronas. Ela não acelera automaticamente trabalho limitado por CPU."),
+    ("Como faço um commit no Git?", "Revise `git status`, adicione apenas os arquivos da mudança e crie um commit com `git commit -m 'mensagem'`. A mensagem deve explicar a intenção."),
+    ("Como acelero um programa?", "Meça uma carga representativa, identifique se o limite é CPU, memória, disco ou rede, otimize esse trecho e compare o resultado."),
+    ("Como evito carregar um arquivo enorme inteiro na memória?", "Leia o arquivo em fluxo, por linhas ou blocos. Processe cada parte e descarte-a antes de carregar a próxima."),
+    ("O que é DNS?", "DNS é um sistema distribuído que associa nomes de domínio a registros, como endereços IPv4 e IPv6. Resolvedores consultam a hierarquia e armazenam respostas conforme o TTL."),
+    ("Qual é a diferença entre TCP e UDP?", "TCP fornece um fluxo confiável e ordenado de bytes. UDP envia datagramas sem garantir entrega ou ordem; a aplicação decide como lidar com perdas."),
+    ("O que é gateway padrão?", "É o próximo salto que um host usa para enviar tráfego a destinos sem uma rota mais específica, normalmente fora da sub-rede local."),
+    ("O que significa o prefixo IPv4 /26?", "Um prefixo `/26` reserva 26 dos 32 bits para a rede, deixando 6 bits de host e 64 endereços no bloco. Em uma sub-rede tradicional, dois são reservados para rede e broadcast."),
+    ("Quais são os endereços da rede 192.0.2.64/26?", "O bloco vai de 192.0.2.64 a 192.0.2.127. Na sub-rede tradicional, .64 é a rede, .127 é o broadcast e .65 a .126 são endereços de host."),
+    ("Quantos bits tem um endereço IPv6?", "Um endereço IPv6 tem 128 bits e costuma ser escrito em grupos hexadecimais separados por dois-pontos. Zeros contíguos podem ser abreviados uma vez com `::`."),
+    ("O que é uma VLAN?", "Uma VLAN separa logicamente domínios de broadcast em uma infraestrutura compartilhada. A comunicação entre VLANs depende de roteamento e das políticas configuradas."),
+    ("Qual é a diferença entre switch e roteador?", "Um switch encaminha quadros dentro de redes locais com base em endereços MAC. Um roteador encaminha pacotes entre redes usando uma tabela de rotas."),
+    ("NAT substitui um firewall?", "Não. NAT traduz endereços, enquanto um firewall aplica regras de tráfego. NAT, sozinho, não oferece autenticação nem uma política de segurança completa."),
+    ("Para que serve DHCP?", "DHCP entrega parâmetros de rede, como endereço IP, gateway e servidores DNS. Escopos e reservas precisam ser administrados para evitar conflitos."),
+    ("O que HTTPS protege?", "HTTPS usa TLS para proteger a comunicação HTTP com confidencialidade e integridade e autenticar o servidor pelo certificado. O cliente deve validar o certificado e o nome do host."),
+    ("O que indica HTTP 429?", "HTTP 429 indica limitação de requisições. Reduza a taxa, respeite `Retry-After` quando enviado e repita somente operações que possam ser repetidas com segurança."),
+    ("Um ping sem resposta prova que o servidor está desligado?", "Não. ICMP pode ser filtrado. Falha no ping não prova que o host está desligado, e sucesso no ping não confirma que uma porta ou aplicação funciona."),
+    ("Como diagnostico um serviço que não conecta?", "Verifique em ordem: enlace e configuração local, endereço e rota, DNS, firewall, protocolo e porta, TLS se houver e estado da aplicação."),
+    ("DNS resolve, mas a conexão TCP falha. O que verifico?", "Confirme o endereço e a rota, a porta e o protocolo, regras de firewall e se o serviço está escutando. Compare testes no cliente e no servidor."),
+    ("Quais comandos verificam uma rota no Windows?", "Use `ipconfig /all` para interfaces, `route print` para rotas, `nslookup` para DNS e `tracert` para observar os saltos do caminho."),
+    ("Quais comandos ajudam a diagnosticar rede no Linux?", "Use `ip address`, `ip route`, `ss -lntup`, `dig` e `traceroute`. Para uma requisição HTTPS, `curl -v --connect-timeout 5 URL` mostra as etapas."),
+    ("Para que serve uma captura de pacotes?", "Ela ajuda a observar protocolos, tempos, retransmissões e falhas de conexão. Capture somente em redes autorizadas e proteja o arquivo, que pode conter dados sensíveis."),
+    ("O que verificar quando um computador não recebe endereço DHCP?", "Verifique enlace e VLAN, servidor ou relay DHCP, disponibilidade do escopo e logs. Depois confirme se o cliente recebeu gateway e DNS corretos."),
+    ("Como proteger o acesso administrativo a um roteador?", "Atualize o firmware, troque credenciais padrão, desative serviços desnecessários e restrinja a administração a uma rede e a usuários autorizados."),
+    ("Como devo testar uma mudança de firewall?", "Registre escopo e justificativa, salve a configuração anterior, teste fluxos autorizados e mantenha um plano de rollback para a janela de mudança."),
+    ("Por que não devo bloquear todo ICMPv6?", "ICMPv6 é usado por funções essenciais, como descoberta de vizinhos e Path MTU Discovery. Defina regras específicas em vez de bloquear todo o protocolo."),
+    ("Quando uma VPN está conectada, todos os serviços internos devem funcionar?", "Não necessariamente. Verifique rotas, DNS, autenticação, política de acesso e disponibilidade do serviço. O estado conectado só confirma que o túnel foi estabelecido."),
+    ("Como reduzo risco ao abrir uma porta no firewall?", "Libere apenas o protocolo, a porta, as origens e os destinos necessários. Documente o motivo, o responsável e como validar ou remover a regra."),
+    ("Como devo apresentar uma resposta técnica?", "Comece pela ação recomendada, explique o motivo e liste passos reproduzíveis. Declare suposições e indique como verificar o resultado."),
+    ("Pode sugerir um comando sem conhecer meu sistema?", "Posso, mas primeiro preciso saber o sistema operacional e a ferramenta disponível. Com esses dados, escolho um comando adequado e explico seu efeito."),
+    ("Como você responde quando não consegue confirmar uma causa?", "Vou apresentar as hipóteses como hipóteses, indicar evidências para distingui-las e evitar afirmar uma causa sem confirmação."),
+    ("Como faço uma alteração de rede com menos risco?", "Documente o estado atual, a mudança e o rollback. Aplique em etapas, valide os fluxos afetados e monitore o serviço depois."),
+    ("O que devo enviar para investigar lentidão de rede?", "Informe origem e destino, horário, tipo de conexão, latência, perda, comandos executados e se o problema afeta outros equipamentos."),
+    ("Como diferencio falha de DNS de falha de rota?", "Consulte o nome e compare com o endereço IP conhecido. Se o nome não resolve, investigue DNS; se o endereço resolve mas não é alcançável, verifique rota e filtros."),
+    ("Como devo armazenar configurações de rede?", "Mantenha cópias versionadas com controle de acesso, proteja segredos e teste a restauração. Um backup só é útil quando a recuperação foi verificada."),
+    ("O que significa uma porta estar aberta?", "Significa que há um serviço ou processo aceitando conexões naquele endereço e protocolo. Isso não prova que a aplicação esteja saudável ou segura."),
+    ("Como explico um termo técnico sem perder precisão?", "Defino o termo em linguagem simples, dou um exemplo curto e explico os limites importantes para o caso apresentado."),
+    ("Como verifico se dois IPv4 estão na mesma sub-rede?", "Compare os dois endereços com a máscara ou prefixo da rede. Em Python, use `ipaddress.ip_address` e teste se ambos pertencem ao mesmo objeto `ip_network`."),
+    ("Por que preciso monitorar logs e métricas de rede?", "Logs ajudam a reconstruir eventos; métricas mostram disponibilidade, latência, perda, erros e capacidade. Horários sincronizados facilitam correlacionar as fontes."),
+]
+
+
+def generate() -> int:
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for question, answer in EXAMPLES:
+        body = question[0].lower() + question[1:]
+        variants = (question, f"Me explica, por favor: {body}", f"Tenho uma dúvida: {body}") if question.rstrip().endswith("?") else (question,)
+        for variant in variants:
+            lines.append(json.dumps({"text": f"Pergunta: {variant} Resposta: {answer}"}, ensure_ascii=False))
+    OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    removed = 0
+    for path in LEGACY_FILES:
+        if path.exists():
+            path.unlink()
+            removed += 1
+    print(f"{OUTPUT}: {len(lines)} pares limpos; {removed} arquivos de diálogo legado removidos")
+    return len(lines)
+
+
+if __name__ == "__main__":
+    generate()

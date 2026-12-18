@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
+import urllib.error
 import urllib.parse
 from pathlib import Path
 
@@ -24,6 +24,18 @@ class WikipediaTopicFeeder:
     def remaining(self)->bool:
         return self.state["topic_index"]<len(self.topics)
 
+    def _write_batch(self,items:list[tuple[str,str,str]])->list[Path]:
+        if not items:
+            self.state_path.write_text(json.dumps(self.state,ensure_ascii=False),encoding="utf-8")
+            return []
+        self.state["fed"]+=len(items); self.state["file_index"]+=1
+        chunk=self.corpus_dir/f"topics-{self.tag}-{self.state['file_index']:05d}.txt"
+        chunk.write_text("\n\n".join(f"{title}\n{text}" for title,text,_ in items),encoding="utf-8")
+        metadata=[{"title":title,"url":"https://pt.wikipedia.org/wiki/"+urllib.parse.quote(title.replace(" ","_"),safe="()"),"query":query} for title,_,query in items]
+        chunk.with_suffix(".metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding="utf-8")
+        self.state_path.write_text(json.dumps(self.state,ensure_ascii=False),encoding="utf-8")
+        return [chunk]
+
     def feed(self,n_items:int=10,max_chars:int=20000)->list[Path]:
         items=[]
         while len(items)<n_items and self.remaining():
@@ -39,23 +51,15 @@ class WikipediaTopicFeeder:
                 self.state["topic_index"]+=1; self.state["page_index"]=0; self.state["titles"]=[]
                 continue
             title=self.state["titles"][self.state["page_index"]]
-            self.state["page_index"]+=1
             try:
                 text=page_extract(title)
             except Exception as exc:
                 print(f"[forager:wikipedia] falha no artigo '{title}': {exc}",flush=True)
-                continue
+                if isinstance(exc,urllib.error.HTTPError) and 400<=exc.code<500 and exc.code!=429:
+                    self.state["page_index"]+=1
+                return self._write_batch(items)
+            self.state["page_index"]+=1
             if len(text.strip())>=100:
                 items.append((title,text[:max_chars],self.topics[topic_index]))
                 print(f"[forager:wikipedia] {len(items)}/{n_items} · {title}",flush=True)
-            time.sleep(0.2)
-        if not items:
-            self.state_path.write_text(json.dumps(self.state,ensure_ascii=False),encoding="utf-8")
-            return []
-        self.state["fed"]+=len(items); self.state["file_index"]+=1
-        chunk=self.corpus_dir/f"topics-{self.tag}-{self.state['file_index']:05d}.txt"
-        chunk.write_text("\n\n".join(f"{title}\n{text}" for title,text,_ in items),encoding="utf-8")
-        metadata=[{"title":title,"url":"https://pt.wikipedia.org/wiki/"+urllib.parse.quote(title.replace(" ","_"),safe="()"),"query":query} for title,_,query in items]
-        chunk.with_suffix(".metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding="utf-8")
-        self.state_path.write_text(json.dumps(self.state,ensure_ascii=False),encoding="utf-8")
-        return [chunk]
+        return self._write_batch(items)

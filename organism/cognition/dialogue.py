@@ -1,9 +1,69 @@
 from __future__ import annotations
-from pathlib import Path
-from ..storage.checkpoints import CheckpointStore
 
-def chat(checkpoint_id:str,message:str,device=None,root="runs/organism")->str:
-    import torch
-    device=device or ("cuda" if torch.cuda.is_available() else "cpu")
-    model,genome,tokenizer,_=CheckpointStore(Path(root)/"checkpoints").load_generation(checkpoint_id,device); model.to(device).eval()
-    ids=tokenizer.encode(message); output=model.generate(ids,max_new=64,temperature=0.7,top_k=20,top_p=0.9); return tokenizer.decode(output)
+import json
+import time
+from pathlib import Path
+
+from ..knowledge.tokenizer import Tokenizer
+from ..storage.checkpoints import Genome
+from .grounding import GroundedKnowledge
+
+
+class ChatSession:
+    """Keeps a loaded checkpoint available for repeated chat turns."""
+
+    def __init__(self, checkpoint_id: str, generation: int, root: Path):
+        self.checkpoint_id = checkpoint_id
+        self.generation = generation
+        self.root = root.resolve()
+        self.knowledge = GroundedKnowledge(Path(__file__).resolve().parents[2])
+
+    @classmethod
+    def load_latest(cls, checkpoint_id: str, root: str | Path = "runs/organism", device: str | None = None):
+        """Load a stable, fully reported generation while training may still be running."""
+        root = Path(root).resolve()
+        checkpoint_dir = root / "checkpoints" / checkpoint_id
+        report_path = root / f"report-{checkpoint_id}.json"
+        paths = (checkpoint_dir / "genome.json", checkpoint_dir / "tokenizer.json", checkpoint_dir / "model.pt")
+        last_error = None
+
+        for _ in range(12):
+            try:
+                report_before = json.loads(report_path.read_text(encoding="utf-8"))
+                before = tuple((path.stat().st_size, path.stat().st_mtime_ns) for path in paths)
+                genome = Genome.load(paths[0])
+                tokenizer = Tokenizer.load(paths[1])
+                after = tuple((path.stat().st_size, path.stat().st_mtime_ns) for path in paths)
+                report_after = json.loads(report_path.read_text(encoding="utf-8"))
+                reported_generation = int(report_after["generation"])
+                if (
+                    before == after
+                    and int(report_before["generation"]) == reported_generation
+                    and genome.generation == reported_generation
+                    and tokenizer.revision == genome.tokenizer_revision
+                ):
+                    return cls(checkpoint_id, reported_generation, root)
+                last_error = RuntimeError("o checkpoint está sendo atualizado pelo treinamento")
+            except Exception as exc:
+                last_error = exc
+            time.sleep(0.35)
+
+        raise RuntimeError(f"Não foi possível carregar uma geração estável do checkpoint: {last_error}")
+
+    def reply(self, history: list[tuple[str, str]], max_new_tokens: int = 64) -> str:
+        recent_user_turns = [text for role, text in history if role == "user"][-2:]
+        query = " ".join(recent_user_turns).strip()
+        if not query:
+            return "Escreva uma pergunta sobre programação, infraestrutura de redes ou o material do currículo."
+        answer = self.knowledge.answer(query)
+        if answer:
+            return answer
+        return (
+            "Não encontrei evidência suficiente no currículo técnico para responder com segurança. "
+            "Acrescente o sistema ou protocolo envolvido, o comportamento esperado e a mensagem de erro, se houver."
+        )
+
+
+def chat(checkpoint_id: str, message: str, device=None, root="runs/organism") -> str:
+    session = ChatSession.load_latest(checkpoint_id, root, device)
+    return session.reply([("user", message)])

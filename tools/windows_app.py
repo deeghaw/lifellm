@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import queue
 import re
 import shutil
@@ -13,6 +14,8 @@ from tkinter import filedialog, messagebox, ttk
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def python_command() -> str:
@@ -38,6 +41,9 @@ class OrganismApp(tk.Tk):
         self.events: queue.Queue = queue.Queue()
         self.process: subprocess.Popen | None = None
         self.worker: threading.Thread | None = None
+        self.chat_worker: threading.Thread | None = None
+        self.chat_session = None
+        self.chat_history: list[tuple[str, str]] = []
         self.active_can_stop = False
         self.pending_close = False
         self.stop_path = ROOT / "runs" / "windows_app.stop"
@@ -88,7 +94,7 @@ class OrganismApp(tk.Tk):
         cards = ttk.Frame(self, padding=(24, 8, 24, 14))
         cards.pack(fill="x")
         self.metric_labels = {}
-        for key, title, value in (("stage", "ETAPA", "Parado"), ("generation", "GERAÇÃO", "—"), ("loss", "AVALIAÇÃO", "—"), ("corpus", "ACERVO", "—")):
+        for key, title, value in (("stage", "ETAPA", "Parado"), ("generation", "GERAÇÃO", "—"), ("loss", "AVALIAÇÃO", "—"), ("dialogue_loss", "DIÁLOGO · VALIDAÇÃO", "—"), ("corpus", "ACERVO", "—")):
             card = ttk.Frame(cards, style="Panel.TFrame", padding=(14, 10))
             card.pack(side="left", fill="x", expand=True, padx=(0, 9))
             ttk.Label(card, text=title, style="MetricName.TLabel").pack(anchor="w")
@@ -101,12 +107,15 @@ class OrganismApp(tk.Tk):
         self.run_tab = ttk.Frame(self.tabs, padding=16)
         self.source_tab = ttk.Frame(self.tabs, padding=16)
         self.log_tab = ttk.Frame(self.tabs, padding=12)
+        self.chat_tab = ttk.Frame(self.tabs, padding=16)
         self.tabs.add(self.run_tab, text="Treinamento")
         self.tabs.add(self.source_tab, text="Fontes de conteúdo")
         self.tabs.add(self.log_tab, text="Execução ao vivo")
+        self.tabs.add(self.chat_tab, text="Chat")
         self._build_run_tab()
         self._build_source_tab()
         self._build_log_tab()
+        self._build_chat_tab()
 
         footer = ttk.Frame(self, padding=(24, 0, 24, 18))
         footer.pack(fill="x")
@@ -175,29 +184,36 @@ class OrganismApp(tk.Tk):
         panel.columnconfigure(1, weight=1)
         panel.columnconfigure(3, weight=1)
         self._section(panel, "Livros EPUB", 0)
-        self._field(panel, "Pasta dos livros", "epub_dir", "", 1, 0, width=34)
+        default_books = ROOT / "data" / "578 Livros"
+        books_dir = str(default_books) if default_books.is_dir() else ""
+        self._field(panel, "Pasta dos livros", "epub_dir", books_dir, 1, 0, width=34)
         ttk.Button(panel, text="Procurar", command=lambda: self._browse_directory("epub_dir", "Escolha a pasta com arquivos EPUB")).grid(row=1, column=3, sticky="w")
-        self._field(panel, "Capítulos por ciclo", "epub_per", "5", 2, 0)
+        self._field(panel, "Capítulos por ciclo", "epub_per", "1", 2, 0)
         self._field(panel, "Capítulos extras por geração", "epub_growth", "0", 2, 2)
 
         self._section(panel, "Wikipédia por temas", 3)
-        self._field(panel, "Temas (separe por vírgula)", "wiki_topics", "ciência, matemática, história do Brasil", 4, 0, width=54)
-        self._field(panel, "Artigos por ciclo", "wiki_topic_per", "10", 5, 0)
+        self._field(panel, "Temas (separe por vírgula)", "wiki_topics", "programação em Python, algoritmos, engenharia de software, redes de computadores, TCP/IP, IPv6, DNS, roteamento de redes, Linux, segurança de redes", 4, 0, width=54)
+        self._field(panel, "Artigos por ciclo", "wiki_topic_per", "4", 5, 0)
         self._field(panel, "Dump local (.bz2 ou .xml)", "wiki_dump", "", 6, 0, width=34)
         ttk.Button(panel, text="Procurar", command=lambda: self._browse_file("wiki_dump", "Escolha o dump da Wikipédia")).grid(row=6, column=3, sticky="w")
         self._field(panel, "Artigos do dump por ciclo", "wiki_per", "20", 7, 0)
         self._field(panel, "Artigos extras por geração", "wiki_growth", "0", 7, 2)
 
-        self._section(panel, "Hugging Face Datasets", 8)
-        self._field(panel, "Dataset(s) separados por vírgula", "hf_dataset", "", 9, 0, width=34)
-        self._field(panel, "Configuração", "hf_config", "", 9, 2)
-        self._field(panel, "Campo de título (opcional)", "hf_title", "", 10, 0)
-        self._field(panel, "Textos por ciclo", "hf_per", "20", 10, 2)
-        self._field(panel, "Textos extras por geração", "hf_growth", "0", 11, 0)
-        self._field(panel, "Pasta de cache/corpus", "hf_dir", str(ROOT / "data" / "aurora"), 11, 2, width=34)
-        ttk.Button(panel, text="Procurar", command=lambda: self._browse_directory("hf_dir", "Escolha a pasta do dataset")).grid(row=11, column=4, sticky="w")
+        self._section(panel, "Documentação técnica em português", 8)
+        self._field(panel, "Páginas oficiais por ciclo", "technical_per", "4", 9, 0)
+        self.technical_enabled = tk.BooleanVar(value=True)
+        ttk.Checkbutton(panel, text="Adquirir documentação de Python, MDN, NIC.br e CERT.br", variable=self.technical_enabled).grid(row=9, column=2, columnspan=3, sticky="w")
 
-        ttk.Label(panel, text="Os temas são buscados incrementalmente na Wikipédia em português. O corpus e o cursor de cada fonte ficam no disco e são retomados nos próximos ciclos.", style="Panel.TLabel", wraplength=900).grid(row=12, column=0, columnspan=5, sticky="w", pady=(18, 0))
+        self._section(panel, "Hugging Face Datasets", 10)
+        self._field(panel, "Dataset(s) separados por vírgula", "hf_dataset", "", 11, 0, width=34)
+        self._field(panel, "Configuração", "hf_config", "", 11, 2)
+        self._field(panel, "Campo de título (opcional)", "hf_title", "", 12, 0)
+        self._field(panel, "Textos por ciclo", "hf_per", "20", 12, 2)
+        self._field(panel, "Textos extras por geração", "hf_growth", "0", 13, 0)
+        self._field(panel, "Pasta de cache/corpus", "hf_dir", str(ROOT / "data" / "aurora"), 13, 2, width=34)
+        ttk.Button(panel, text="Procurar", command=lambda: self._browse_directory("hf_dir", "Escolha a pasta do dataset")).grid(row=13, column=4, sticky="w")
+
+        ttk.Label(panel, text="Fontes oficiais avançam por cursor e respeitam a taxa de acesso. O texto adquirido fica associado ao domínio de programação ou infraestrutura de redes; os links e metadados da fonte acompanham cada página.", style="Panel.TLabel", wraplength=900).grid(row=14, column=0, columnspan=5, sticky="w", pady=(18, 0))
 
     def _build_log_tab(self):
         self.log = tk.Text(self.log_tab, bg="#0b1016", fg="#d5e1ed", insertbackground="white", relief="flat", wrap="word", font=("Cascadia Mono", 9), padx=12, pady=10)
@@ -208,6 +224,120 @@ class OrganismApp(tk.Tk):
         self.log.tag_configure("error", foreground="#ff8585")
         self.log.tag_configure("metric", foreground="#76d7c4")
         self._append_log("Pronto. Configure as fontes e inicie um ciclo de treinamento.\n")
+
+    def _build_chat_tab(self):
+        panel = ttk.Frame(self.chat_tab, style="Panel.TFrame", padding=14)
+        panel.pack(fill="both", expand=True)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(1, weight=1)
+
+        toolbar = ttk.Frame(panel, style="Panel.TFrame")
+        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self.chat_status = tk.StringVar(value="O chat fica disponível após a primeira geração do organismo.")
+        ttk.Label(toolbar, textvariable=self.chat_status, style="Panel.TLabel").pack(side="left", fill="x", expand=True)
+        self.chat_refresh_button = ttk.Button(toolbar, text="Atualizar modelo", command=self.refresh_chat_model)
+        self.chat_refresh_button.pack(side="right")
+
+        history_frame = ttk.Frame(panel, style="Panel.TFrame")
+        history_frame.grid(row=1, column=0, sticky="nsew")
+        history_frame.columnconfigure(0, weight=1)
+        history_frame.rowconfigure(0, weight=1)
+        self.chat_view = tk.Text(history_frame, bg="#0b1016", fg="#d5e1ed", insertbackground="white", relief="flat", wrap="word", font=("Segoe UI", 10), padx=14, pady=12, state="disabled")
+        scrollbar = ttk.Scrollbar(history_frame, orient="vertical", command=self.chat_view.yview)
+        self.chat_view.configure(yscrollcommand=scrollbar.set)
+        self.chat_view.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self.chat_view.tag_configure("user", foreground="#8ee0d0", font=("Segoe UI Semibold", 10))
+        self.chat_view.tag_configure("assistant", foreground="#d5e1ed", font=("Segoe UI", 10))
+        self.chat_view.tag_configure("error", foreground="#ff8585", font=("Segoe UI", 10))
+
+        compose = ttk.Frame(panel, style="Panel.TFrame")
+        compose.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        compose.columnconfigure(0, weight=1)
+        self.chat_input = ttk.Entry(compose)
+        self.chat_input.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.chat_input.bind("<Return>", self._chat_enter)
+        self.chat_send_button = ttk.Button(compose, text="Enviar", style="Accent.TButton", command=self.send_chat)
+        self.chat_send_button.grid(row=0, column=1)
+
+    def _chat_enter(self, _event):
+        self.send_chat()
+        return "break"
+
+    @staticmethod
+    def _chat_checkpoint(out_dir: Path) -> tuple[str, int]:
+        current_path = out_dir / "current.json"
+        if not current_path.exists():
+            raise RuntimeError("Ainda não há um checkpoint treinado. Aguarde a primeira geração.")
+        try:
+            checkpoint_id = json.loads(current_path.read_text(encoding="utf-8"))["current"]
+            report_path = out_dir / f"report-{checkpoint_id}.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            return checkpoint_id, int(report["generation"])
+        except (OSError, KeyError, ValueError) as exc:
+            raise RuntimeError("O checkpoint está sendo salvo. Tente novamente em alguns segundos.") from exc
+
+    def _output_directory(self) -> Path:
+        path = Path(self.vars["out"].get().strip() or "runs/organism")
+        return path if path.is_absolute() else ROOT / path
+
+    def refresh_chat_model(self):
+        if self.chat_worker and self.chat_worker.is_alive():
+            return
+        out_dir = self._output_directory()
+        self.chat_status.set("Carregando o último checkpoint salvo...")
+        self.chat_refresh_button.configure(state="disabled")
+        self.chat_send_button.configure(state="disabled")
+        self.chat_worker = threading.Thread(target=self._load_chat_worker, args=(out_dir,), daemon=True)
+        self.chat_worker.start()
+
+    def _load_chat_worker(self, out_dir: Path):
+        try:
+            from organism.cognition.dialogue import ChatSession
+            checkpoint_id, _ = self._chat_checkpoint(out_dir)
+            session = ChatSession.load_latest(checkpoint_id, out_dir)
+            self.events.put(("chat_loaded", session))
+        except Exception as exc:
+            self.events.put(("chat_error", str(exc)))
+
+    def send_chat(self):
+        if self.chat_worker and self.chat_worker.is_alive():
+            return
+        message = self.chat_input.get().strip()
+        if not message:
+            return
+        self.chat_input.delete(0, tk.END)
+        self.chat_history.append(("user", message))
+        self._append_chat("Você", message, "user")
+        self.chat_status.set("Gerando resposta...")
+        self.chat_send_button.configure(state="disabled")
+        self.chat_refresh_button.configure(state="disabled")
+        out_dir = self._output_directory()
+        history = list(self.chat_history)
+        session = self.chat_session
+        self.chat_worker = threading.Thread(target=self._reply_chat_worker, args=(out_dir, history, session), daemon=True)
+        self.chat_worker.start()
+
+    def _reply_chat_worker(self, out_dir: Path, history: list[tuple[str, str]], session):
+        try:
+            from organism.cognition.dialogue import ChatSession
+            checkpoint_id, generation = self._chat_checkpoint(out_dir)
+            if session is None or session.root != out_dir.resolve() or session.checkpoint_id != checkpoint_id or session.generation != generation:
+                session = ChatSession.load_latest(checkpoint_id, out_dir)
+            answer = session.reply(history)
+            self.events.put(("chat_reply", (session, answer)))
+        except Exception as exc:
+            self.events.put(("chat_error", str(exc)))
+
+    def _append_chat(self, speaker: str, message: str, tag: str):
+        self.chat_view.configure(state="normal")
+        self.chat_view.insert(tk.END, f"{speaker}\n", tag)
+        if tag == "error":
+            self.chat_view.insert(tk.END, f"{message.strip()}\n\n", tag)
+        else:
+            self.chat_view.insert(tk.END, f"{message.strip()}\n\n")
+        self.chat_view.configure(state="disabled")
+        self.chat_view.see(tk.END)
 
     def _refresh_data_list(self):
         self.data_list.delete(0, tk.END)
@@ -277,6 +407,10 @@ class OrganismApp(tk.Tk):
         topics = [topic.strip() for topic in self.vars["wiki_topics"].get().split(",") if topic.strip()]
         if topics:
             cmd.extend(["--wiki-topics", *topics, "--wiki-topic-per-cycle", str(self._number("wiki_topic_per", "Artigos por tema", 1))])
+        if self.technical_enabled.get():
+            cmd.extend(["--technical-per-cycle", str(self._number("technical_per", "Páginas técnicas por ciclo", 1))])
+        else:
+            cmd.append("--no-technical-sources")
         hf_datasets = [repo.strip() for repo in self.vars["hf_dataset"].get().split(",") if repo.strip()]
         if hf_datasets:
             cmd.extend(["--hf-dataset", *hf_datasets, "--hf-per-cycle", str(self._number("hf_per", "Textos por ciclo", 1)), "--hf-growth", str(self._number("hf_growth", "Textos extras")), "--hf-dir", self.vars["hf_dir"].get().strip() or "data/aurora"])
@@ -294,7 +428,7 @@ class OrganismApp(tk.Tk):
         self._launch([command], label, can_stop=True)
 
     def generate_curriculum(self):
-        commands = [[self.python, "-u", "tools/generate_reasoning.py"], [self.python, "-u", "tools/generate_curriculum.py"]]
+        commands = [[self.python, "-u", "tools/generate_reasoning.py"], [self.python, "-u", "tools/generate_curriculum.py"], [self.python, "-u", "tools/generate_dialogue.py"]]
         self._launch(commands, "Geração do currículo iniciada")
 
     def fetch_wikipedia_dump(self):
@@ -317,8 +451,18 @@ class OrganismApp(tk.Tk):
 
     def _run_commands(self, commands: list[list[str]]):
         result = 0
+        log_path = ROOT / "runs" / "windows_app.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+
+        def persist(text: str):
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write(text)
+                handle.flush()
+
         for command in commands:
-            self.events.put(("log", f"\n$ {' '.join(command)}\n"))
+            command_line = f"\n$ {' '.join(command)}\n"
+            self.events.put(("log", command_line))
+            persist(command_line)
             try:
                 env = os.environ.copy()
                 env["PYTHONIOENCODING"] = "utf-8"
@@ -326,6 +470,7 @@ class OrganismApp(tk.Tk):
                 assert self.process.stdout is not None
                 for line in self.process.stdout:
                     self.events.put(("log", line))
+                    persist(line)
                     self._parse_progress(line)
                 result = self.process.wait()
                 self.process = None
@@ -333,11 +478,16 @@ class OrganismApp(tk.Tk):
                     break
             except Exception as exc:
                 result = 1
-                self.events.put(("log", f"[erro] {exc}\n"))
+                error_line = f"[erro] {exc}\n"
+                self.events.put(("log", error_line))
+                persist(error_line)
                 break
         self.events.put(("done", result))
 
     def _parse_progress(self, line: str):
+        if line.startswith("[train:dialogue]"):
+            match = re.search(r"eval_loss=([\d.]+)", line)
+            if match: self.events.put(("metric", ("dialogue_loss", match.group(1))))
         match = re.search(r"\[train\] gen=(\d+) eval_loss=([\d.]+)", line)
         if match:
             self.events.put(("metric", ("generation", match.group(1))))
@@ -376,6 +526,24 @@ class OrganismApp(tk.Tk):
                 kind, value = self.events.get_nowait()
                 if kind == "log": self._append_log(value)
                 elif kind == "metric": self.metric_labels[value[0]].configure(text=value[1])
+                elif kind == "chat_loaded":
+                    self.chat_session = value
+                    self.chat_status.set(f"Currículo ancorado · geração {value.generation} · {value.knowledge.summary}")
+                    self.chat_send_button.configure(state="normal")
+                    self.chat_refresh_button.configure(state="normal")
+                elif kind == "chat_reply":
+                    self.chat_session, answer = value
+                    self.chat_history.append(("assistant", answer))
+                    self._append_chat("ORGANISM", answer or "(sem resposta)", "assistant")
+                    self.chat_status.set(f"Currículo ancorado · geração {self.chat_session.generation} · {self.chat_session.knowledge.summary}")
+                    self.chat_send_button.configure(state="normal")
+                    self.chat_refresh_button.configure(state="normal")
+                    self.chat_input.focus_set()
+                elif kind == "chat_error":
+                    self.chat_status.set(value)
+                    self._append_chat("Chat", value, "error")
+                    self.chat_send_button.configure(state="normal")
+                    self.chat_refresh_button.configure(state="normal")
                 elif kind == "done":
                     self.process = None
                     self.progress.stop()
@@ -414,4 +582,6 @@ class OrganismApp(tk.Tk):
 
 
 if __name__ == "__main__":
-    OrganismApp().mainloop()
+    app=OrganismApp()
+    if "--start-continuous" in sys.argv[1:]: app.after(700,lambda:app.start_training(continuous=True))
+    app.mainloop()

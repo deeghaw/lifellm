@@ -5,6 +5,25 @@ from pathlib import Path
 import torch
 from .tokenizer import Tokenizer
 
+
+LEGACY_DIALOGUE_SOURCE_SUFFIXES = (
+    "data/curriculum/dialogo/gerado/qa.jsonl",
+    "data/curriculum/linguagem/gerado/dialogo.txt",
+    "data/curriculum/linguagem/gerado/perguntas.txt",
+    "data/curriculum/linguagem/gerado/frases.txt",
+)
+
+# This tracked seed file has been replaced with clean Portuguese Q/A pairs. Old
+# replay entries still point to the same path, so they must be discarded once.
+REPLACED_DIALOGUE_REPLAY_SUFFIXES = LEGACY_DIALOGUE_SOURCE_SUFFIXES + (
+    "data/curriculum/dialogo/qa.jsonl",
+)
+
+
+def is_legacy_dialogue_source(path: Path | str) -> bool:
+    normalized = Path(path).as_posix().casefold()
+    return any(normalized.endswith(suffix) for suffix in LEGACY_DIALOGUE_SOURCE_SUFFIXES)
+
 @dataclass(frozen=True)
 class Document:
     text: str; source: str; domain: str="geral"; split: str="train"
@@ -23,6 +42,7 @@ class Corpus:
             files=[p] if p.is_file() else sorted(p.rglob("*")) if p.is_dir() else []
             for f in files:
                 if not f.is_file() or f.suffix.lower() not in {".txt",".md",".jsonl",".csv"}: continue
+                if is_legacy_dialogue_source(f): continue
                 raw=f.read_text(encoding="utf-8",errors="ignore")
                 docs=corpus._documents(raw,f,tokenizer)
                 for d in docs:
@@ -32,7 +52,7 @@ class Corpus:
                     if len(corpus.documents)>=max_documents: return corpus
         return corpus
     def _documents(self,raw:str,path:Path,tokenizer:Tokenizer)->list[Document]:
-        suffix=path.suffix.lower(); parent=path.parent.name; domain=path.parent.parent.name if parent=="gerado" else (parent or "geral"); result=[]
+        suffix=path.suffix.lower(); parent=path.parent.name; domain=path.parent.parent.name if parent in {"gerado","fontes"} else (parent or "geral"); result=[]
         if suffix==".jsonl":
             for line in raw.splitlines():
                 try: obj=json.loads(line); text=obj.get("text") or obj.get("content") or ""

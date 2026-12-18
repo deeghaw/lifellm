@@ -220,96 +220,6 @@ def mat_comparacao(n):
         out.append(f"A soma dos algarismos de {a} é {sum(int(d) for d in str(a))}.")
     return out
 
-# ---------- LINGUAGEM ----------
-
-CORES_L=["vermelho","azul","verde","amarelo","roxo","laranja","rosa","marrom","preto","branco"]
-ANIMAIS=["gato","cachorro","pássaro","peixe","coelho","cavalo","vaca","porco","galinha","ovelha"]
-OBJETOS=["livro","caderno","caneta","lápis","mesa","cadeira","porta","janela","copo","prato"]
-NUM_POR_EXT=["um","dois","três","quatro","cinco","seis","sete","oito","nove","dez"]
-SAUDACOES=[("Bom dia","Bom dia! Como você está?","Estou bem, obrigado."),
-           ("Boa tarde","Boa tarde! Tudo bem?","Tudo bem, e você?"),
-           ("Boa noite","Boa noite! Como foi seu dia?","Foi bom, obrigado por perguntar."),
-           ("Olá","Olá! Qual é o seu nome?","Meu nome é... e o seu?"),
-           ("Tudo bem?","Tudo bem, obrigado. E você?","Tudo bem também, obrigado.")]
-
-
-def lin_frases(n):
-    out=[]
-    for _ in range(n):
-        a=random.choice(ANIMAIS); o=random.choice(OBJETOS); c=random.choice(CORES_L); num=random.choice(NUM_POR_EXT)
-        t=random.random()
-        if t<0.25: out.append(f"O {a} bebe água e come ração todos os dias.")
-        elif t<0.5: out.append(f"A {o} {c} está sobre a mesa da cozinha.")
-        elif t<0.75: out.append(f"Eu tenho {num} {o} {'no' if o in ('livro','caderno') else 'na'} mochila.")
-        else: out.append(f"O céu está {c} e as nuvens são brancas.")
-    return out
-
-def lin_perguntas(n):
-    out=[]
-    for _ in range(n):
-        a=random.choice(ANIMAIS); o=random.choice(OBJETOS); c=random.choice(CORES_L)
-        out.append(f"Qual é a cor do céu? O céu é {c}.")
-        out.append(f"O que o {a} come? O {a} come ração e bebe água.")
-        out.append(f"Onde está a {o}? A {o} está na mochila.")
-        out.append(f"Quantos dias tem uma semana? Uma semana tem sete dias.")
-        out.append(f"Como você está? Estou bem, obrigado.")
-    return out
-
-def lin_dialogo(n):
-    out=[]
-    for _ in range(n):
-        p,r,a=random.choice(SAUDACOES)
-        out.append(f"P: {p}\nR: {r}\nA: {a}")
-        out.append(f"Pergunta: Qual é o seu nome? Resposta: Meu nome é... Como posso ajudar?")
-        out.append(f"Pergunta: Onde você mora? Resposta: Eu moro em {random.choice(LUGARES)}.")
-        out.append(f"Pergunta: Que horas são? Resposta: São {random.randint(1,12)} horas.")
-    return out
-
-# ---------- DIALOGO (JSONL) ----------
-
-CAPITAIS=[("Brasil","Brasília"),("Portugal","Lisboa"),("Argentina","Buenos Aires"),("Japão","Tóquio"),("França","Paris"),("Itália","Roma"),("Espanha","Madri"),("Alemanha","Berlim"),("Inglaterra","Londres"),("Egito","Cairo"),("Canadá","Ottawa"),("Austrália","Canberra"),("México","Cidade do México"),("Chile","Santiago"),("Colômbia","Bogotá")]
-FATOS_QA=[("Quem escreveu Dom Casmurro?","Dom Casmurro foi escrito por Machado de Assis."),
-           ("Qual é o maior planeta do sistema solar?","Júpiter é o maior planeta do sistema solar."),
-           ("Em que ano o homem pisou na Lua?","O homem pisou na Lua em 1969."),
-           ("Qual é a fórmula da água?","A fórmula da água é H2O."),
-           ("Quem foi Tiradentes?","Tiradentes foi um líder da Inconfidência Mineira."),
-           ("O que é fotossíntese?","Fotossíntese é o processo pelo qual as plantas produzem alimento usando luz."),
-           ("Quem pintou a Mona Lisa?","Leonardo da Vinci pintou a Mona Lisa."),
-           ("O que é um algoritmo?","Um algoritmo é uma sequência de passos para resolver um problema."),
-           ("Quem descobriu o Brasil?","Pedro Álvares Cabral descobriu o Brasil em 1500."),
-           ("O que é um eclipse?","Eclipse é quando um astro bloqueia a luz de outro."),
-           ("Qual é a capital da França?","A capital da França é Paris."),
-           ("Quantos dias tem uma semana?","Uma semana tem sete dias."),
-           ("Qual é o oceano mais profundo?","O oceano Pacífico é o mais profundo."),
-           ("O que significa 'saudade'?","Saudade é um sentimento de nostalgia ou falta de alguém."),
-           ("Qual é a moeda do Japão?","A moeda do Japão é o iene."),
-           ("Quantos estados tem o Brasil?","O Brasil tem 26 estados e o Distrito Federal."),
-           ("O que é a gravidade?","Gravidade é a força que atrai os objetos em direção ao centro da Terra."),
-           ("Quem foi Albert Einstein?","Albert Einstein foi um físico que formulou a teoria da relatividade."),
-           ("O que é o DNA?","DNA é a molécula que carrega a informação genética dos seres vivos.")]
-
-def dia_qa(n):
-    import json
-    def emit(q,a): return json.dumps({"text":f"Pergunta: {q} Resposta: {a}"},ensure_ascii=False)
-    lines=[]
-    for _ in range(n):
-        t=random.random()
-        if t<0.35:
-            pais,cap=random.choice(CAPITAIS); lines.append(emit(f"Qual é a capital d{('o' if pais in ('Brasil','Portugal','Egito','México') else 'a')} {pais}?",f"A capital d{('o' if pais in ('Brasil','Portugal','Egito','México') else 'a')} {pais} é {cap}."))
-        elif t<0.6:
-            a,b=random.randint(2,50),random.randint(2,50); op=random.choice(["+","-"])
-            if op=="-" and b>a: a,b=b,a
-            r=a+b if op=="+" else a-b
-            sym="mais" if op=="+" else "menos"
-            lines.append(emit(f"Quanto é {a} {sym} {b}?",f"{a} {sym} {b} é igual a {r}."))
-        elif t<0.8:
-            q,a=random.choice(FATOS_QA); lines.append(emit(q,a))
-        else:
-            a=random.choice(ANIMAIS); c=random.choice(CORES_L)
-            lines.append(emit(f"O que um {a} come?",f"Um {a} come ração e come {c} quando tem sede de água."))
-            lines.append(emit(f"Qual é a cor preferida de um {a}?",f"Não existe cor preferida; o {a} não escolhe cores."))
-    return lines
-
 # ---------- CIENCIAS ----------
 
 def cie_fatos(n):
@@ -377,7 +287,5 @@ write("matematica",{
     "sequencias":mat_sequencias(N//2),
     "comparacao":mat_comparacao(N//2),
 })
-write("linguagem",{"frases":lin_frases(N//2),"perguntas":lin_perguntas(N//4),"dialogo":lin_dialogo(N//4)})
-write("dialogo",{"qa.jsonl":dia_qa(N//4)})
 write("ciencias",{"fatos":cie_fatos(N//2)})
 print("ok")

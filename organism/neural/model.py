@@ -33,7 +33,7 @@ class OrganismModel(nn.Module):
         logits=self.head(self.ln_f(x)); loss=F.cross_entropy(logits.view(-1,logits.size(-1)),targets.view(-1),ignore_index=0) if targets is not None else None
         return logits,loss
     @torch.no_grad()
-    def generate(self,prompt_ids:list[int],max_new:int=80,temperature:float=0.8,top_k:int=20,top_p:float=0.9,repetition_penalty:float=1.0):
+    def generate(self,prompt_ids:list[int],max_new:int=80,temperature:float=0.8,top_k:int=20,top_p:float=0.9,repetition_penalty:float=1.0,stop_ids:set[int]|None=None):
         ids=torch.tensor([prompt_ids],device=next(self.parameters()).device); out=[]
         for _ in range(max_new):
             logits,_=self(ids[:,-self.config.max_seq_len:]); logits=logits[:,-1]/max(temperature,1e-5); seen={int(i):repetition_penalty for i in ids[0]}
@@ -43,7 +43,8 @@ class OrganismModel(nn.Module):
             probs=F.softmax(logits,dim=-1)
             if top_p<1: 
                 s,idx=torch.sort(probs,descending=True); cum=s.cumsum(-1); keep=cum<=top_p; keep[...,0]=True; probs=torch.zeros_like(probs).scatter(-1,idx,torch.where(keep,s,torch.zeros_like(s)))
-            nxt=torch.multinomial(probs.view(-1),1).view(1,1); ids=torch.cat([ids,nxt],1); out.append(int(nxt))
+            nxt=torch.multinomial(probs.view(-1),1).view(1,1); ids=torch.cat([ids,nxt],1); token=int(nxt.item()); out.append(token)
+            if stop_ids and token in stop_ids: break
         return out
     def parameter_count(self): return sum(p.numel() for p in self.parameters())
     def config_dict(self): return asdict(self.config)

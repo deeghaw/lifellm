@@ -14,7 +14,8 @@ from ..neural.model import OrganismModel
 
 class Lifecycle:
     def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512):
-        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ReplayBuffer.load(self.root/"replay"); self.state_path=self.root/"current.json"; self.feeders=[]
+        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ReplayBuffer.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.state_path=self.root/"current.json"; self.feeders=[]
+        if removed: print(f"[replay] removidos {removed} exemplos de dialogo legado com respostas incorretas",flush=True)
     def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0):
         from ..knowledge.wikidump import DumpFeeder
         corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=DumpFeeder(dump_path,corpus_dir,self.root/"wiki_work"); self.feeders.append((feeder,per_cycle,growth)); return feeder
@@ -27,6 +28,9 @@ class Lifecycle:
     def attach_topics(self,topics,corpus_dir=None,per_cycle=10):
         from ..knowledge.topicforager import WikipediaTopicFeeder
         corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=WikipediaTopicFeeder(topics,corpus_dir,self.root/"topic_work"); self.feeders.append((feeder,per_cycle,0)); return feeder
+    def attach_technical_docs(self,per_cycle=4,corpus_dir=Path("data/curriculum")):
+        from ..knowledge.technicaldocs import TechnicalDocsFeeder
+        feeder=TechnicalDocsFeeder(corpus_dir,self.root/"technical_work"); self.feeders.append((feeder,per_cycle,0)); return feeder
     def genesis(self,corpus_paths):
         print("[genesis] carregando corpus inicial...",flush=True)
         tokenizer=Tokenizer(); corpus=Corpus.load(corpus_paths,tokenizer); docs=[d.text for d in corpus.documents]; print(f"[genesis] {len(corpus)} documentos; construindo vocabulário...",flush=True); tokenizer.grow(docs,100000); tokenizer.grow_characters(docs); tokenizer.grow_ngrams(docs,1000)
@@ -119,12 +123,19 @@ class Lifecycle:
             for _ in range(max(1,int(steps//20*weight))):
                 history.append(trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=max(1,min(int(steps//10*weight),40))))
             domain_metrics[stage.name]={"train_loss":sum(history)/len(history),"sequences":len(stage_items)}
-            print(f"[train:{stage.name}] loss={domain_metrics[stage.name]['train_loss']:.4f} seqs={len(stage_items)}",flush=True)
+            if stage.name=="dialogue":
+                holdout_items=sequences(eval_corpus,parent_tokenizer,model.config.max_seq_len,stage.domains,encoded_cache)
+                if holdout_items:
+                    holdout_data=SequenceDataset(holdout_items,model.config.max_seq_len)
+                    domain_metrics[stage.name]["eval_loss"]=trainer.evaluate(holdout_data,batch_size=trainer.batch_size,max_batches=10)
+            stage_log=f"[train:{stage.name}] loss={domain_metrics[stage.name]['train_loss']:.4f}"
+            if "eval_loss" in domain_metrics[stage.name]: stage_log+=f" eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}"
+            print(f"{stage_log} seqs={len(stage_items)}",flush=True)
         replay_items=sequences(eval_corpus,parent_tokenizer,model.config.max_seq_len); eval_data=SequenceDataset(replay_items,model.config.max_seq_len); eval_loss=trainer.evaluate(eval_data,batch_size=trainer.batch_size,max_batches=10) if replay_items else float("inf")
         print(f"[eval] loss={eval_loss:.4f} params={model.parameter_count()}",flush=True)
         metrics={"train_loss":sum(v["train_loss"] for v in domain_metrics.values())/max(len(domain_metrics),1),"eval_loss":eval_loss,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"corpus_documents":len(corpus),"new_documents":len(new_docs),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,metrics,training_step=trainer.step); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); return model,genome,metrics
     def mature(self,parent_id,steps=50):
-        model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device); corpus=Corpus(self.root/"replay"); corpus.documents=self.replay.sample(2000); data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len); trainer=Trainer(model); self._restore_training(trainer,training,model,model); history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=max(1,steps//10)) for _ in range(max(1,steps//20))]; metrics={"maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":genome.generation,"round":genome.generation}; genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,tokenizer,trainer.optimizer,trainer.scheduler,metrics,training_step=trainer.step); return model,genome,metrics
+        model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device); corpus=Corpus(self.root/"replay"); corpus.documents=self.replay.sample_stratified(2000,{"dialogo":400,"programacao":400,"infra_redes":400}); corpus.documents=[d for d in corpus.documents if d.domain!="dialogo" or int(d.digest[:2],16)%10!=0]; data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len); trainer=Trainer(model); self._restore_training(trainer,training,model,model); history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=max(1,steps//10)) for _ in range(max(1,steps//20))]; metrics={"maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":genome.generation,"round":genome.generation}; genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,tokenizer,trainer.optimizer,trainer.scheduler,metrics,training_step=trainer.step); return model,genome,metrics
     def grow(self,parent_id,mutation):
         model,genome,tokenizer=self.factory.evolve(parent_id,mutation); self._set_current(genome.organism_id); return model,genome,tokenizer
     def grow_current(self,mutation=None):
