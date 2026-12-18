@@ -8,13 +8,19 @@ O ORGANISM agora possui um currículo inicial com cinco domínios:
 - `ciencias`: explicações introdutórias de física, biologia e química.
 - `dialogo`: pares pergunta/resposta em JSONL.
 - `raciocinio`: 12.000 exemplos gerados por `tools/generate_reasoning.py` — aritmética contextual, silogismos, analogias semânticas, sinonímia, negação e ordenação.
+- `semantica/gerado/`: ~20 mil exemplos de `tools/generate_curriculum.py` — sinônimos, antônimos, categorias, analogias, definições e hiperônimos.
+- `matematica/gerado/`: ~30 mil exemplos de `tools/generate_curriculum.py` — operações, tabuada, problemas, frações, porcentagem, sequências e comparação.
+- `linguagem/gerado/`, `dialogo/gerado/`, `ciencias/gerado/`: frases, perguntas, pares QA e fatos científicos do mesmo gerador — antes eram arquivos-semente de poucas linhas e os estágios eram pulados no treino.
 - `livros`: capítulos extraídos dos 578 e-books locais (`.epub`), liberados aos poucos pelo forrageador EPUB — um pedaço por ciclo, em ordem, até o acervo acabar.
 
-Para regenerar o corpus de raciocínio:
+Para regenerar os corpus de raciocínio e de semântica/matemática:
 
 ```powershell
 python tools/generate_reasoning.py
+python tools/generate_curriculum.py
 ```
+
+Os arquivos gerados ficam em `data/curriculum/<dominio>/gerado/` (ou `raciocinio/`) e são ignorados pelo git — regenere após um clone limpo.
 
 Os arquivos estão em `data/curriculum/<dominio>/`.
 
@@ -181,3 +187,21 @@ pip install torch --index-url https://download.pytorch.org/whl/cu130
 ```
 
 O wheel do PyPI (`torch` puro) é CPU-only — use o índice `cu130` (ou `cu128`). No código: TF32 ativado, cuDNN benchmark, autocast BF16 (sem GradScaler — `ORGANISM_FP16=1` volta para FP16+scaler) e batch size 16 na GPU (8 na CPU). `ORGANISM_COMPILE=1` habilita `torch.compile` (experimental no Windows).
+
+## Colab / Google Drive
+
+Todo o material pesado fica fora do git (`runs/`, `data/` exceto o seed de `data/curriculum/`, `*.epub`, `*.pt`). No Colab, monte o Drive e aponte os caminhos para lá — o progresso sobrevive entre sessões:
+
+```python
+from google.colab import drive
+drive.mount('/content/drive')
+ROOT='/content/drive/MyDrive/lifellm'
+```
+
+```powershell
+python main.py develop --data data/curriculum --out /content/drive/MyDrive/lifellm/runs --epub-dir "/content/drive/MyDrive/lifellm/data/578 Livros" --epub-per-cycle 5 --steps 100
+```
+
+- `--out` controla checkpoints, replay e cursores dos forrageadores (`runs/`).
+- `--epub-dir`, `--hf-dir`, `--wiki-dump` e `--data` aceitam caminhos absolutos — livros, dumps e feeds podem viver no Drive.
+- Para trazer o acervo local para o Drive: copie `data/578 Livros` e `data/curriculum` para a mesma estrutura de pastas.

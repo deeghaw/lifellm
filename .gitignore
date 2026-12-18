@@ -3,6 +3,7 @@
 /data/*
 !/data/curriculum/
 /data/curriculum/raciocinio/
+/data/curriculum/**/gerado/
 
 # Segredos e ambiente
 .env
@@ -15,6 +16,7 @@ __pycache__/
 *.tmp
 *.bin
 .ipynb_checkpoints/
+*.epub
 
 # SO
 Thumbs.db

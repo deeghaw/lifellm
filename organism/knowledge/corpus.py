@@ -30,7 +30,7 @@ class Corpus:
                     if len(corpus.documents)>=max_documents: return corpus
         return corpus
     def _documents(self,raw:str,path:Path,tokenizer:Tokenizer)->list[Document]:
-        suffix=path.suffix.lower(); domain=path.parent.name or "geral"; result=[]
+        suffix=path.suffix.lower(); parent=path.parent.name; domain=path.parent.parent.name if parent=="gerado" else (parent or "geral"); result=[]
         if suffix==".jsonl":
             for line in raw.splitlines():
                 try: obj=json.loads(line); text=obj.get("text") or obj.get("content") or ""
