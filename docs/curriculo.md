@@ -8,6 +8,7 @@ O ORGANISM agora possui um currículo inicial com cinco domínios:
 - `ciencias`: explicações introdutórias de física, biologia e química.
 - `dialogo`: pares pergunta/resposta em JSONL.
 - `raciocinio`: 12.000 exemplos gerados por `tools/generate_reasoning.py` — aritmética contextual, silogismos, analogias semânticas, sinonímia, negação e ordenação.
+- `livros`: capítulos extraídos dos 578 e-books locais (`.epub`), liberados aos poucos pelo forrageador EPUB — um pedaço por ciclo, em ordem, até o acervo acabar.
 
 Para regenerar o corpus de raciocínio:
 
@@ -42,6 +43,20 @@ Os arquivos serão salvos em `data/wikipedia`. Depois, inclua esse diretório no
 ```powershell
 python main.py evolve --data data/curriculum data/wikipedia --cycles 3 --steps 100
 ```
+
+## Acervo local de livros (EPUB)
+
+O forrageador EPUB lê os 578 livros de `data/578 Livros` capítulo a capítulo, na ordem alfabética. A cada ciclo ele extrai `--epub-per-cycle` capítulos (até `--epub-growth * geração` a mais), grava um `feed-XXXXX.txt` em `data/livros` e entra no domínio `livros` do currículo.
+
+```powershell
+python main.py develop --data data/curriculum --epub-dir "data/578 Livros" --epub-per-cycle 5 --epub-growth 2 --steps 100
+```
+
+- O cursor fica em `runs/organism/epub_work/feeder.json` (livro, capítulo e arquivo emitido) — retoma de onde parou, inclusive no meio de um livro.
+- EPUBs corrompidos ou sem capítulos válidos são pulados automaticamente.
+- Cada capítulo é truncado em 20.000 caracteres; o texto é extraído do XHTML do livro sem marcação.
+- Quando o acervo acabar, o forrageador para de liberar arquivos e o treinamento continua só com o corpus já ingerido + replay.
+- Funciona também no `evolve` com os mesmos argumentos.
 
 ## Fontes limpas no Hugging Face
 
@@ -156,3 +171,13 @@ python main.py current
 - Para GPU/Colab, aumente `--steps` e o tamanho do modelo.
 - O tokenizer atual é por palavras; para corpus grande, recomenda-se implementar BPE.
 - Benchmarks continuam preliminares e não provam inteligência.
+
+## GPU (CUDA)
+
+O trainer detecta CUDA automaticamente. Para instalar o PyTorch com CUDA no Windows (RTX 50xx exige CUDA 12.8+):
+
+```powershell
+pip install torch --index-url https://download.pytorch.org/whl/cu130
+```
+
+O wheel do PyPI (`torch` puro) é CPU-only — use o índice `cu130` (ou `cu128`). No código: TF32 ativado, cuDNN benchmark, autocast BF16 (sem GradScaler — `ORGANISM_FP16=1` volta para FP16+scaler) e batch size 16 na GPU (8 na CPU). `ORGANISM_COMPILE=1` habilita `torch.compile` (experimental no Windows).

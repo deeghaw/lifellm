@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json
+import torch
 from pathlib import Path
 from ..core.organism import OrganismFactory
 from ..knowledge.corpus import Corpus
@@ -13,10 +14,13 @@ from ..neural.model import OrganismModel
 
 class Lifecycle:
     def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512):
-        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ReplayBuffer(self.root/"replay"); self.state_path=self.root/"current.json"; self.feeders=[]
+        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ReplayBuffer(self.root/"replay"); self.state_path=self.root/"current.json"; self.feeders=[]
     def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0):
         from ..knowledge.wikidump import DumpFeeder
         corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=DumpFeeder(dump_path,corpus_dir,self.root/"wiki_work"); self.feeders.append((feeder,per_cycle,growth)); return feeder
+    def attach_epub(self,books_dir="data/578 Livros",corpus_dir=None,per_cycle=5,growth=0):
+        from ..knowledge.epubforager import EpubFeeder
+        corpus_dir=corpus_dir or Path("data/livros"); feeder=EpubFeeder(books_dir,corpus_dir,self.root/"epub_work"); self.feeders.append((feeder,per_cycle,growth)); return feeder
     def attach_hf(self,repo_id="Itau-Unibanco/Aurora-PT",corpus_dir=None,per_cycle=20,growth=0,split="train",text_field="text",title_field=None,config=None):
         from ..knowledge.hfforager import HFFeeder
         corpus_dir=corpus_dir or Path("data/aurora"); feeder=HFFeeder(repo_id,corpus_dir,self.root/"hf_work",split,text_field,title_field,config); self.feeders.append((feeder,per_cycle,growth)); return feeder
@@ -34,7 +38,7 @@ class Lifecycle:
             if d.digest not in existing: combined.documents.append(d); existing.add(d.digest)
         return combined
     def cycle(self,parent_id,corpus_paths,steps=100,max_new_vocab=2000,create_child=True):
-        parent_model,parent_genome,parent_tokenizer,parent_training=self.store.load_generation(parent_id)
+        parent_model,parent_genome,parent_tokenizer,parent_training=self.store.load_generation(parent_id,self.device)
         paths=list(corpus_paths)
         for feeder,per_cycle,growth in self.feeders:
             n=max(1,per_cycle+int(growth*parent_genome.generation))
@@ -74,20 +78,20 @@ class Lifecycle:
             data=SequenceDataset(stage_items,model.config.max_seq_len); history=[]
             weight=getattr(stage,"weight",1.0)
             for _ in range(max(1,int(steps//20*weight))):
-                history.append(trainer.train_epoch(data,batch_size=8,max_batches=max(1,min(int(steps//10*weight),40))))
+                history.append(trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=max(1,min(int(steps//10*weight),40))))
             domain_metrics[stage.name]={"train_loss":sum(history)/len(history),"sequences":len(stage_items)}
             print(f"[train:{stage.name}] loss={domain_metrics[stage.name]['train_loss']:.4f} seqs={len(stage_items)}",flush=True)
-        replay_items=sequences(eval_corpus,parent_tokenizer,model.config.max_seq_len); eval_data=SequenceDataset(replay_items,model.config.max_seq_len); eval_loss=trainer.evaluate(eval_data,batch_size=8,max_batches=10) if replay_items else float("inf")
+        replay_items=sequences(eval_corpus,parent_tokenizer,model.config.max_seq_len); eval_data=SequenceDataset(replay_items,model.config.max_seq_len); eval_loss=trainer.evaluate(eval_data,batch_size=trainer.batch_size,max_batches=10) if replay_items else float("inf")
         print(f"[eval] loss={eval_loss:.4f} params={model.parameter_count()}",flush=True)
         metrics={"train_loss":sum(v["train_loss"] for v in domain_metrics.values())/max(len(domain_metrics),1),"eval_loss":eval_loss,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"corpus_documents":len(corpus),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,metrics); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); return model,genome,metrics
     def mature(self,parent_id,steps=50):
-        model,genome,tokenizer,_=self.store.load_generation(parent_id); corpus=Corpus(self.root/"replay"); corpus.documents=self.replay.sample(2000); data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len); trainer=Trainer(model); history=[trainer.train_epoch(data,batch_size=8,max_batches=max(1,steps//10)) for _ in range(max(1,steps//20))]; metrics={"maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":genome.generation,"round":genome.generation}; genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,tokenizer,trainer.optimizer,trainer.scheduler,metrics); return model,genome,metrics
+        model,genome,tokenizer,_=self.store.load_generation(parent_id,self.device); corpus=Corpus(self.root/"replay"); corpus.documents=self.replay.sample(2000); data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len); trainer=Trainer(model); history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=max(1,steps//10)) for _ in range(max(1,steps//20))]; metrics={"maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":genome.generation,"round":genome.generation}; genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,tokenizer,trainer.optimizer,trainer.scheduler,metrics); return model,genome,metrics
     def grow(self,parent_id,mutation):
         model,genome,tokenizer=self.factory.evolve(parent_id,mutation); self._set_current(genome.organism_id); return model,genome,tokenizer
     def grow_current(self,mutation=None):
         current=self.current_id()
         if current is None: raise RuntimeError("Nenhum organismo atual. Execute genesis primeiro.")
-        model,genome,tokenizer,_=self.store.load_generation(current)
+        model,genome,tokenizer,_=self.store.load_generation(current,self.device)
         mutation=mutation or {"mode":"layers","delta":1}
         arch=dict(genome.architecture); mode=mutation.get("mode","layers")
         if mode=="layers": arch["n_layers"]=min(arch.get("n_layers",1)+int(mutation.get("delta",1)),mutation.get("max_layers",self.max_layers))
