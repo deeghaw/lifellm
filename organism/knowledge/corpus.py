@@ -10,6 +10,8 @@ class Document:
     text: str; source: str; domain: str="geral"; split: str="train"
     @property
     def digest(self)->str: return hashlib.sha256((self.source+"\0"+self.text).encode()).hexdigest()
+    @property
+    def content_digest(self)->str: return hashlib.sha256(self.text.encode()).hexdigest()
 
 class Corpus:
     def __init__(self,root:Path): self.root=root; self.documents=[]
@@ -24,7 +26,7 @@ class Corpus:
                 raw=f.read_text(encoding="utf-8",errors="ignore")
                 docs=corpus._documents(raw,f,tokenizer)
                 for d in docs:
-                    key=d.digest
+                    key=d.content_digest
                     if key in seen: continue
                     seen.add(key); corpus.documents.append(d)
                     if len(corpus.documents)>=max_documents: return corpus

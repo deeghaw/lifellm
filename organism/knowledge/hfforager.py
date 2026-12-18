@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json, logging, re
+import hashlib
 from pathlib import Path
 
 for _name in ("huggingface_hub.repocard","datasets"):
@@ -70,8 +71,10 @@ class HFFeeder:
         self.repo_id=repo_id; self.split=split; self.text_field=text_field; self.title_field=title_field; self.config=config
         self.corpus_dir=Path(corpus_dir); self.corpus_dir.mkdir(parents=True,exist_ok=True)
         self.work=Path(work_dir); self.work.mkdir(parents=True,exist_ok=True)
-        tag=(repo_id.replace("/","__")+("__"+config if config else ""))
-        self.state_path=self.work/f"feeder-{tag}.json"
+        raw_tag=(repo_id.replace("/","__")+("__"+config if config else ""))
+        self.tag=re.sub(r"[^A-Za-z0-9_-]+","_",raw_tag)[:36]+"-"+hashlib.sha1(f"{repo_id}|{config}|{split}|{text_field}|{title_field}".encode()).hexdigest()[:8]
+        legacy_state=self.work/f"feeder-{raw_tag}.json"
+        self.state_path=legacy_state if legacy_state.exists() else self.work/f"feeder-{self.tag}.json"
         self.state=json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else {"shard_index":0,"rows_in_shard":0,"fed":0,"file_index":0}
         self.state.setdefault("rows_in_shard",self.state.get("row_offset",0))
         self.shards=list_shards(repo_id,config,self.split)
@@ -116,6 +119,6 @@ class HFFeeder:
             texts.append(item)
         if not texts: return []
         self.state["fed"]+=len(texts); self.state["file_index"]+=1
-        chunk=self.corpus_dir/f"feed-{self.state['file_index']:05d}.txt"
+        chunk=self.corpus_dir/f"feed-{self.tag}-{self.state['file_index']:05d}.txt"
         chunk.write_text("\n\n".join(f"{t}\n{x}" for t,x in texts),encoding="utf-8")
         self.state_path.write_text(json.dumps(self.state)); return [chunk]

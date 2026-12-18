@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json, re, zipfile
+import hashlib
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -88,7 +89,15 @@ class EpubFeeder:
     """
     def __init__(self,books_dir:Path|str="data/578 Livros",corpus_dir:Path|str="data/livros",work_dir:Path|str="runs/organism/epub_work"):
         self.books_dir=Path(books_dir); self.corpus_dir=Path(corpus_dir); self.corpus_dir.mkdir(parents=True,exist_ok=True)
-        self.work=Path(work_dir); self.work.mkdir(parents=True,exist_ok=True)
+        base=Path(work_dir); base.mkdir(parents=True,exist_ok=True); source=str(self.books_dir.resolve())
+        tag=hashlib.sha1(source.encode()).hexdigest()[:10]; marker=base/"source.json"
+        if marker.exists() and json.loads(marker.read_text(encoding="utf-8")).get("books")!=source:
+            self.work=base/f"books-{tag}"
+        else:
+            self.work=base
+        self.work.mkdir(parents=True,exist_ok=True)
+        (self.work/"source.json").write_text(json.dumps({"books":source}),encoding="utf-8")
+        self.tag=tag
         self.state_path=self.work/"feeder.json"
         self.state=json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else {"book_index":0,"chapter_index":0,"fed":0,"file_index":0}
         self.books=sorted(p for p in self.books_dir.glob("*.epub") if p.is_file()) if self.books_dir.is_dir() else []
@@ -133,7 +142,7 @@ class EpubFeeder:
             book,title,text=item; parts.append((book,title,text))
         if not parts: return []
         self.state["fed"]+=len(parts); self.state["file_index"]+=1
-        chunk=self.corpus_dir/f"feed-{self.state['file_index']:05d}.txt"
+        chunk=self.corpus_dir/f"books-{self.tag}-{self.state['file_index']:05d}.txt"
         chunk.write_text("\n\n".join(f"{b} — {t}\n{x}" for b,t,x in parts),encoding="utf-8")
         self.state_path.write_text(json.dumps(self.state,ensure_ascii=False),encoding="utf-8")
         return [chunk]
