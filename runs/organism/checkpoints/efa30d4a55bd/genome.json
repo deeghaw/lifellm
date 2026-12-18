@@ -1,7 +1,7 @@
 {
   "organism_id": "efa30d4a55bd",
   "parent_id": null,
-  "generation": 174,
+  "generation": 176,
   "architecture": {
     "d_model": 64,
     "n_heads": 4,
@@ -9,9 +9,9 @@
     "d_ff": 256,
     "max_seq_len": 128,
     "dropout": 0.1,
-    "vocab_size": 84214
+    "vocab_size": 89218
   },
-  "tokenizer_revision": "da2441b06d9a",
+  "tokenizer_revision": "93d8b08db0d5",
   "datasets": [
     "data/curriculum",
     "data/curriculum",
@@ -176,7 +176,9 @@
     "data/curriculum",
     "data/wikipedia",
     "data/curriculum",
-    "data/wikipedia"
+    "data/wikipedia",
+    "data/curriculum",
+    "data/curriculum"
   ],
   "mutations": [
     "layers",
@@ -226,71 +228,74 @@
   "metrics": {
     "history": [
       {
-        "train_loss": 4.677343106440135,
-        "eval_loss": 2.411983597278595,
-        "vocab_size": 84214,
-        "parameters": 7337408,
-        "corpus_documents": 5411,
-        "new_tokens": 2501,
+        "train_loss": 4.993621572004646,
+        "eval_loss": 3.953991413116455,
+        "vocab_size": 89218,
+        "parameters": 7707392,
+        "corpus_documents": 3261,
+        "new_tokens": 2500,
         "domains": {
           "reasoning": {
-            "train_loss": 1.5277970603534154,
+            "train_loss": 1.2353312482639236,
             "sequences": 2280
           },
+          "literatura": {
+            "train_loss": 6.991515771842297,
+            "sequences": 7306
+          },
           "knowledge": {
-            "train_loss": 7.826889152526856,
-            "sequences": 32339
+            "train_loss": 6.754017695907719,
+            "sequences": 7308
           }
         },
-        "generation": 173,
-        "round": 173,
+        "generation": 176,
+        "round": 176,
         "samples": [
-          "A fila do país é um dos mais de um dos vezes",
-          "A fila do século do século e o seu século do período",
-          ", a região da maioria do seu século da região da maioria"
+          "- A Vida - Não pode ser a sua cabeça de um",
+          "- A Vida - A Vida — Saraiva de Bolso — Não",
+          "” Não disse. - Saraiva de que eu não me tinha três"
         ],
-        "parameter_count": 7337408,
-        "layers": 39,
+        "parameter_count": 7707392,
+        "layers": 40,
         "d_model": 64
       },
       {
-        "maturation_loss": 7.727633428573609,
-        "parameters": 7337408,
-        "generation": 173,
-        "round": 173
-      },
-      {
-        "stage": "grown",
-        "parameters": 7387136,
-        "generation": 174
+        "maturation_loss": 6.066341257095337,
+        "parameters": 7707392,
+        "generation": 176,
+        "round": 176
       }
     ],
-    "train_loss": 4.677343106440135,
-    "eval_loss": 2.411983597278595,
-    "vocab_size": 84214,
-    "parameters": 7337408,
-    "corpus_documents": 5411,
-    "new_tokens": 2501,
+    "train_loss": 4.993621572004646,
+    "eval_loss": 3.953991413116455,
+    "vocab_size": 89218,
+    "parameters": 7707392,
+    "corpus_documents": 3261,
+    "new_tokens": 2500,
     "domains": {
       "reasoning": {
-        "train_loss": 1.5277970603534154,
+        "train_loss": 1.2353312482639236,
         "sequences": 2280
       },
+      "literatura": {
+        "train_loss": 6.991515771842297,
+        "sequences": 7306
+      },
       "knowledge": {
-        "train_loss": 7.826889152526856,
-        "sequences": 32339
+        "train_loss": 6.754017695907719,
+        "sequences": 7308
       }
     },
-    "generation": 173,
-    "round": 173,
+    "generation": 176,
+    "round": 176,
     "samples": [
-      "A fila do país é um dos mais de um dos vezes",
-      "A fila do século do século e o seu século do período",
-      ", a região da maioria do seu século da região da maioria"
+      "- A Vida - Não pode ser a sua cabeça de um",
+      "- A Vida - A Vida — Saraiva de Bolso — Não",
+      "” Não disse. - Saraiva de que eu não me tinha três"
     ],
-    "parameter_count": 7337408,
-    "layers": 39,
+    "parameter_count": 7707392,
+    "layers": 40,
     "d_model": 64,
-    "maturation_loss": 7.727633428573609
+    "maturation_loss": 6.066341257095337
   }
 }

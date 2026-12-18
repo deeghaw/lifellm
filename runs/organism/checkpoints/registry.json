@@ -1,10 +1,10 @@
 {
   "organisms": {
     "efa30d4a55bd": {
-      "generation": 174,
+      "generation": 176,
       "parent": null,
       "path": "runs\\organism\\checkpoints\\efa30d4a55bd",
-      "parameters": 7387136
+      "parameters": 7707392
     }
   },
   "lineage": []
