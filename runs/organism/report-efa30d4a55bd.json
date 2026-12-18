@@ -1,28 +1,28 @@
 {
-  "train_loss": 6.287233707223619,
-  "eval_loss": 5.580689430236816,
-  "vocab_size": 66700,
-  "parameters": 6117056,
-  "corpus_documents": 5271,
-  "new_tokens": 2500,
+  "train_loss": 4.677343106440135,
+  "eval_loss": 2.411983597278595,
+  "vocab_size": 84214,
+  "parameters": 7337408,
+  "corpus_documents": 5411,
+  "new_tokens": 2501,
   "domains": {
     "reasoning": {
-      "train_loss": 4.518060544558933,
+      "train_loss": 1.5277970603534154,
       "sequences": 2280
     },
     "knowledge": {
-      "train_loss": 8.056406869888304,
-      "sequences": 32497
+      "train_loss": 7.826889152526856,
+      "sequences": 32339
     }
   },
-  "generation": 164,
-  "round": 164,
+  "generation": 173,
+  "round": 173,
   "samples": [
-    "A posição do país é um último da último de um posição",
-    "de um sistema a posição do qual a ser uma seguida de",
-    "eo, que se os forma de sua ser uma das"
+    "A fila do país é um dos mais de um dos vezes",
+    "A fila do século do século e o seu século do período",
+    ", a região da maioria do seu século da região da maioria"
   ],
-  "parameter_count": 6117056,
-  "layers": 37,
+  "parameter_count": 7337408,
+  "layers": 39,
   "d_model": 64
 }

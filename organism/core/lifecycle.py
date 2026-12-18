@@ -74,8 +74,9 @@ class Lifecycle:
             stage_items=sequences(train_corpus,parent_tokenizer,model.config.max_seq_len,stage.domains)
             if len(stage_items)<8: continue
             data=SequenceDataset(stage_items,model.config.max_seq_len); history=[]
-            for _ in range(max(1,int(steps//20*getattr(stage,"weight",1.0)))):
-                history.append(trainer.train_epoch(data,batch_size=8,max_batches=max(1,min(steps//10,20))))
+            weight=getattr(stage,"weight",1.0)
+            for _ in range(max(1,int(steps//20*weight))):
+                history.append(trainer.train_epoch(data,batch_size=8,max_batches=max(1,min(int(steps//10*weight),40))))
             domain_metrics[stage.name]={"train_loss":sum(history)/len(history),"sequences":len(stage_items)}
             print(f"[train:{stage.name}] loss={domain_metrics[stage.name]['train_loss']:.4f} seqs={len(stage_items)}",flush=True)
         replay_items=sequences(eval_corpus,parent_tokenizer,model.config.max_seq_len); eval_data=SequenceDataset(replay_items,model.config.max_seq_len); eval_loss=trainer.evaluate(eval_data,batch_size=8,max_batches=10) if replay_items else float("inf")

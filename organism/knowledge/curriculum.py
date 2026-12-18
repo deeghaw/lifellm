@@ -11,7 +11,7 @@ DEFAULT_CURRICULUM=[
     CurriculumStage("semantics",["semantica","linguagem"],1.2,"relações, sinônimos e significado"),
     CurriculumStage("reasoning",["raciocinio","matematica","ciencias"],1.4,"aritmética contextual, silogismos, analogias e lógica"),
     CurriculumStage("dialogue",["dialogo"],1.3,"respostas, perguntas e instruções"),
-    CurriculumStage("knowledge",["wikipedia","aurora","fineweb","ciencias","semantica"],1.1,"conhecimento enciclopédico e corpus web"),
+    CurriculumStage("knowledge",["wikipedia","aurora","fineweb","ciencias","semantica"],2.2,"conhecimento enciclopédico e corpus web"),
 ]
 
 def curriculum_paths(base:Path|str="data/curriculum")->dict[str,list[Path]]:
