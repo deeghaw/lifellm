@@ -50,10 +50,6 @@ class Corpus:
             ids=tokenizer.encode(d.text)[:max_length]
             if len(ids)>=4: out.append(torch.tensor(ids,dtype=torch.long))
         return out
-    def split(self)->tuple[list[torch.Tensor],list[torch.Tensor],list[torch.Tensor]]:
-        encoded=self.encode_documents if False else None
-        # Caller provides tokenizer through encode_sequences; this method is replaced by prepare().
-        return [],[],[]
     def save_manifest(self,path:Path):
         path.parent.mkdir(parents=True,exist_ok=True)
         path.write_text(json.dumps([{"text":d.text,"source":d.source,"domain":d.domain,"digest":d.digest} for d in self.documents],ensure_ascii=False,indent=2),encoding="utf-8")

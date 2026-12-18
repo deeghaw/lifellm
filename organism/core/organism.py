@@ -1,8 +1,5 @@
 from __future__ import annotations
 import copy, uuid
-from pathlib import Path
-import torch
-from ..knowledge.corpus import Corpus
 from ..knowledge.tokenizer import Tokenizer
 from ..neural.model import OrganismModel
 from ..storage.checkpoints import CheckpointStore, Genome

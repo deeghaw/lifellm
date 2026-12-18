@@ -12,7 +12,7 @@ def main():
     g=sub.add_parser("genesis"); g.add_argument("--data",nargs="+",required=True); g.add_argument("--out",default="runs/organism"); g.add_argument("--steps",type=int,default=100)
     c=sub.add_parser("cycle"); c.add_argument("--parent",default=None); c.add_argument("--data",nargs="+",required=True); c.add_argument("--out",default="runs/organism"); c.add_argument("--steps",type=int,default=100)
     gr=sub.add_parser("grow"); gr.add_argument("--out",default="runs/organism"); gr.add_argument("--layers",type=int,default=1)
-    ch=sub.add_parser("chat"); ch.add_argument("--checkpoint",required=True); ch.add_argument("--message",required=True)
+    ch=sub.add_parser("chat"); ch.add_argument("--checkpoint",required=True); ch.add_argument("--message",required=True); ch.add_argument("--out",default="runs/organism")
     e=sub.add_parser("evolve"); e.add_argument("--data",nargs="+",required=True); e.add_argument("--out",default="runs/organism"); e.add_argument("--cycles",type=int,default=None); e.add_argument("--steps",type=int,default=100); e.add_argument("--grow-every",type=int,default=1); e.add_argument("--wiki-dump",default=None); e.add_argument("--wiki-per-cycle",type=int,default=20); e.add_argument("--wiki-growth",type=int,default=0); e.add_argument("--hf-dataset",default=None); e.add_argument("--hf-per-cycle",type=int,default=20); e.add_argument("--hf-growth",type=int,default=0); e.add_argument("--hf-config",default=None); e.add_argument("--hf-title-field",default=None); e.add_argument("--hf-dir",default="data/aurora")
     d=sub.add_parser("develop"); d.add_argument("--data",nargs="+",required=True); d.add_argument("--out",default="runs/organism"); d.add_argument("--steps",type=int,default=100); d.add_argument("--mature-steps",type=int,default=50); d.add_argument("--grow-every",type=int,default=3); d.add_argument("--cycles",type=int,default=None); d.add_argument("--max-layers",type=int,default=64); d.add_argument("--max-d-model",type=int,default=512); d.add_argument("--wiki-dump",default=None); d.add_argument("--wiki-per-cycle",type=int,default=20); d.add_argument("--wiki-growth",type=int,default=0); d.add_argument("--hf-dataset",default=None); d.add_argument("--hf-per-cycle",type=int,default=20); d.add_argument("--hf-growth",type=int,default=0); d.add_argument("--hf-config",default=None); d.add_argument("--hf-title-field",default=None); d.add_argument("--hf-dir",default="data/aurora")
     w=sub.add_parser("wikipedia"); w.add_argument("--query",required=True); w.add_argument("--out",default="data/wikipedia"); w.add_argument("--pages",type=int,default=5)
@@ -23,7 +23,7 @@ def main():
         dest=Path(a.out)/Path(a.url).name; print(json.dumps({"file":str(download_dump(a.url,dest))},ensure_ascii=False)); return
     if a.cmd=="wikipedia": print(json.dumps({"files":[str(x) for x in download_topic(a.query,a.out,a.pages)]},ensure_ascii=False)); return
     if a.cmd=="current": print(Lifecycle(a.out).current_id() or ""); return
-    if a.cmd=="chat": print(chat(a.checkpoint,a.message)); return
+    if a.cmd=="chat": print(chat(a.checkpoint,a.message,root=a.out)); return
     def _lc():
         lc=Lifecycle(a.out,max_layers=getattr(a,"max_layers",64),max_d_model=getattr(a,"max_d_model",512))
         if getattr(a,"wiki_dump",None):

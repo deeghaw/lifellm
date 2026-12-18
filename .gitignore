@@ -1,1 +1,21 @@
-/data
+# Progresso de evolucao e dados adquiridos — apenas local ou Google Drive
+/runs/
+/data/*
+!/data/curriculum/
+/data/curriculum/raciocinio/
+
+# Segredos e ambiente
+.env
+.venv/
+__pycache__/
+*.pyc
+
+# Checkpoints e artefatos grandes
+*.pt
+*.tmp
+*.bin
+.ipynb_checkpoints/
+
+# SO
+Thumbs.db
+.DS_Store

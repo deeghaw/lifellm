@@ -1,7 +1,6 @@
 from __future__ import annotations
-import json, math, random, time
+import json
 from pathlib import Path
-from dataclasses import asdict
 from ..core.organism import OrganismFactory
 from ..knowledge.corpus import Corpus
 from ..knowledge.curriculum import DEFAULT_CURRICULUM
@@ -29,7 +28,6 @@ class Lifecycle:
     def current_id(self)->str|None:
         if not self.state_path.exists(): return None
         return json.loads(self.state_path.read_text(encoding="utf-8")).get("current")
-    def _empty_tokenizer(self): return Tokenizer()
     def _replay_corpus(self,base:Corpus,limit=2000):
         docs=self.replay.sample(limit); combined=Corpus(self.root/"knowledge"); combined.documents=base.documents.copy(); existing={d.digest for d in combined.documents}
         for d in docs:
