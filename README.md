@@ -44,6 +44,12 @@ Para modo contínuo de desenvolvimento até interrupção manual:
 python main.py develop --data data/curriculum --steps 100 --mature-steps 50 --grow-every 3
 ```
 
+Fonte principal de corpus: dataset [Itau-Unibanco/Aurora-PT](https://huggingface.co/datasets/Itau-Unibanco/Aurora-PT) (~265M textos em português, parquet). O forrageador baixa shards sob demanda e libera lotes por ciclo:
+
+```bash
+python main.py develop --data data/curriculum data/aurora --hf-dataset Itau-Unibanco/Aurora-PT --hf-per-cycle 20 --hf-growth 2 --steps 100
+```
+
 Para baixar o dump da Wikipédia em português (retomável):
 
 ```bash

@@ -7,6 +7,13 @@ O ORGANISM agora possui um currículo inicial com cinco domínios:
 - `matematica`: aritmética e operações básicas.
 - `ciencias`: explicações introdutórias de física, biologia e química.
 - `dialogo`: pares pergunta/resposta em JSONL.
+- `raciocinio`: 12.000 exemplos gerados por `tools/generate_reasoning.py` — aritmética contextual, silogismos, analogias semânticas, sinonímia, negação e ordenação.
+
+Para regenerar o corpus de raciocínio:
+
+```powershell
+python tools/generate_reasoning.py
+```
 
 Os arquivos estão em `data/curriculum/<dominio>/`.
 
@@ -35,6 +42,48 @@ Os arquivos serão salvos em `data/wikipedia`. Depois, inclua esse diretório no
 ```powershell
 python main.py evolve --data data/curriculum data/wikipedia --cycles 3 --steps 100
 ```
+
+## Fontes limpas no Hugging Face
+
+O Aurora-PT é web crawl bruto (anúncios, e-commerce, SEO). Para texto confiável, o forrageador aceita qualquer dataset HF em parquet, com `--hf-config` (subset), `--hf-dir` (pasta de saída/domínio) e `--hf-title-field`:
+
+### Wikipédia PT limpa (recomendado para conhecimento enciclopédico)
+
+```powershell
+python main.py develop --data data/curriculum data/wikipedia --hf-dataset wikimedia/wikipedia --hf-config 20231101.pt --hf-dir data/wikipedia --hf-title-field title --hf-per-cycle 20 --hf-growth 2 --steps 100
+```
+
+~1M artigos em português, texto já parseado (sem marcação wiki), colunas `title`/`text`. São só 6 shards — o corpus "acaba", então combine com outra fonte depois.
+
+### FineWeb2 por_Latn (web de qualidade, escala)
+
+```powershell
+python main.py develop --data data/curriculum data/fineweb --hf-dataset HuggingFaceFW/fineweb-2 --hf-config por_Latn --hf-dir data/fineweb --hf-per-cycle 20 --hf-growth 2 --steps 100
+```
+
+66 shards de train, texto filtrado e deduplicado — muito mais limpo que Aurora-PT.
+
+### Aurora-PT (grand, ruidoso)
+
+```powershell
+python main.py develop --data data/curriculum data/aurora --hf-dataset Itau-Unibanco/Aurora-PT --hf-per-cycle 20 --hf-growth 2 --steps 100
+```
+
+## Corpus web do Hugging Face (Aurora-PT)
+
+O dataset [Itau-Unibanco/Aurora-PT](https://huggingface.co/datasets/Itau-Unibanco/Aurora-PT) contém ~265M textos em português já limpos, em shards parquet. O forrageador baixa apenas os shards necessários e libera um lote por ciclo:
+
+```powershell
+pip install datasets pyarrow huggingface_hub fsspec
+python main.py develop --data data/curriculum data/aurora --hf-dataset Itau-Unibanco/Aurora-PT --hf-per-cycle 20 --hf-growth 2 --steps 100
+```
+
+- `--hf-per-cycle`: textos liberados por ciclo.
+- `--hf-growth`: aumento do lote por geração.
+- Os textos viram `data/aurora/feed-XXXXX.txt` e entram no domínio `aurora` do currículo.
+- O cursor fica em `runs/organism/hf_work/feeder.json` — retoma de onde parou.
+
+Você pode combinar com o dump da Wikipédia ou usá-lo sozinho. O Aurora-PT é a fonte principal recomendada por ser texto corrido, sem marcação wiki.
 
 ## Dump local da Wikipédia
 

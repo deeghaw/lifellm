@@ -1,17 +1,17 @@
 {
   "organism_id": "efa30d4a55bd",
   "parent_id": null,
-  "generation": 132,
+  "generation": 164,
   "architecture": {
     "d_model": 64,
     "n_heads": 4,
-    "n_layers": 30,
+    "n_layers": 37,
     "d_ff": 256,
     "max_seq_len": 128,
     "dropout": 0.1,
-    "vocab_size": 2669
+    "vocab_size": 66700
   },
-  "tokenizer_revision": "80c888860bfa",
+  "tokenizer_revision": "4eece38e8a09",
   "datasets": [
     "data/curriculum",
     "data/curriculum",
@@ -112,9 +112,66 @@
     "data/curriculum",
     "data/curriculum",
     "data/curriculum",
-    "data/curriculum"
+    "data/curriculum",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/aurora",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia",
+    "data/curriculum",
+    "data/wikipedia"
   ],
   "mutations": [
+    "layers",
+    "layers",
+    "layers",
+    "layers",
+    "layers",
+    "layers",
+    "layers",
     "layers",
     "layers",
     "layers",
@@ -152,83 +209,66 @@
   "metrics": {
     "history": [
       {
-        "train_loss": 0.0,
-        "eval_loss": 0.11402358487248421,
-        "vocab_size": 2669,
-        "parameters": 1670976,
-        "corpus_documents": 10,
-        "new_tokens": 0,
+        "train_loss": 6.287233707223619,
+        "eval_loss": 5.580689430236816,
+        "vocab_size": 66700,
+        "parameters": 6117056,
+        "corpus_documents": 5271,
+        "new_tokens": 2500,
         "domains": {
-          "foundation": {
-            "train_loss": 0.0,
-            "sequences": 1
-          },
-          "semantics": {
-            "train_loss": 0.0,
-            "sequences": 2
-          },
           "reasoning": {
-            "train_loss": 0.0,
-            "sequences": 2
-          },
-          "dialogue": {
-            "train_loss": 0.0,
-            "sequences": 6
+            "train_loss": 4.518060544558933,
+            "sequences": 2280
           },
           "knowledge": {
-            "train_loss": 0.0,
-            "sequences": 2
+            "train_loss": 8.056406869888304,
+            "sequences": 32497
           }
         },
-        "generation": 132,
-        "round": 132,
+        "generation": 164,
+        "round": 164,
         "samples": [
-          "três é um animal doméstico que pela atmosfera. A fotossíntese é",
-          "é uma palavra que é uma a outra. Vinte",
-          "sinônimo? Sinônimo é um órgão responsável pelo qual as plantas produzem"
+          "A posição do país é um último da último de um posição",
+          "de um sistema a posição do qual a ser uma seguida de",
+          "eo, que se os forma de sua ser uma das"
         ],
-        "parameter_count": 1670976,
-        "layers": 30,
+        "parameter_count": 6117056,
+        "layers": 37,
         "d_model": 64
+      },
+      {
+        "maturation_loss": 7.765190935134887,
+        "parameters": 6117056,
+        "generation": 164,
+        "round": 164
       }
     ],
-    "train_loss": 0.0,
-    "eval_loss": 0.11402358487248421,
-    "vocab_size": 2669,
-    "parameters": 1670976,
-    "corpus_documents": 10,
-    "new_tokens": 0,
+    "train_loss": 6.287233707223619,
+    "eval_loss": 5.580689430236816,
+    "vocab_size": 66700,
+    "parameters": 6117056,
+    "corpus_documents": 5271,
+    "new_tokens": 2500,
     "domains": {
-      "foundation": {
-        "train_loss": 0.0,
-        "sequences": 1
-      },
-      "semantics": {
-        "train_loss": 0.0,
-        "sequences": 2
-      },
       "reasoning": {
-        "train_loss": 0.0,
-        "sequences": 2
-      },
-      "dialogue": {
-        "train_loss": 0.0,
-        "sequences": 6
+        "train_loss": 4.518060544558933,
+        "sequences": 2280
       },
       "knowledge": {
-        "train_loss": 0.0,
-        "sequences": 2
+        "train_loss": 8.056406869888304,
+        "sequences": 32497
       }
     },
-    "generation": 132,
-    "round": 132,
+    "generation": 164,
+    "round": 164,
     "samples": [
-      "três é um animal doméstico que pela atmosfera. A fotossíntese é",
-      "é uma palavra que é uma a outra. Vinte",
-      "sinônimo? Sinônimo é um órgão responsável pelo qual as plantas produzem"
+      "A posição do país é um último da último de um posição",
+      "de um sistema a posição do qual a ser uma seguida de",
+      "eo, que se os forma de sua ser uma das"
     ],
-    "parameter_count": 1670976,
-    "layers": 30,
-    "d_model": 64
+    "parameter_count": 6117056,
+    "layers": 37,
+    "d_model": 64,
+    "maturation_loss": 7.765190935134887
   }
 }

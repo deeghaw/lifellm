@@ -26,7 +26,7 @@ def sequences(corpus,tokenizer,max_length=256,domains:Iterable[str]|None=None):
     return result
 
 class Trainer:
-    def __init__(self,model,lr=3e-4,device=None): self.model=model; self.device=device or ("cuda" if torch.cuda.is_available() else "cpu"); model.to(self.device); self.optimizer=torch.optim.AdamW(model.parameters(),lr=lr,weight_decay=0.01); self.scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(self.optimizer,T_max=100); self.scaler=torch.amp.GradScaler("cuda",enabled=self.device=="cuda"); self.step=0
+    def __init__(self,model,lr=3e-4,device=None,T_max=100000): self.model=model; self.device=device or ("cuda" if torch.cuda.is_available() else "cpu"); model.to(self.device); self.optimizer=torch.optim.AdamW(model.parameters(),lr=lr,weight_decay=0.01); self.scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(self.optimizer,T_max=T_max,eta_min=lr*0.01); self.scaler=torch.amp.GradScaler("cuda",enabled=self.device=="cuda"); self.step=0
     def train_epoch(self,data:SequenceDataset,batch_size=16,accumulation=1,max_batches=None):
         loader=DataLoader(data,batch_size=batch_size,shuffle=True,drop_last=True,num_workers=0,collate_fn=lambda b:collate(b,data.max_length)); total=0; count=0; self.model.train()
         for i,(x,y) in enumerate(loader):
