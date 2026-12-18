@@ -1,8 +1,10 @@
 from __future__ import annotations
 import math, time
 from pathlib import Path
+from typing import Iterable
 import torch
 from torch.utils.data import DataLoader, Dataset
+from torch.nn.utils.rnn import pad_sequence
 
 class SequenceDataset(Dataset):
     def __init__(self,items,max_length=256): self.items=items; self.max_length=max_length
@@ -10,10 +12,13 @@ class SequenceDataset(Dataset):
     def __getitem__(self,i):
         ids=self.items[i][:self.max_length+1]; return torch.tensor(ids[:-1],dtype=torch.long),torch.tensor(ids[1:],dtype=torch.long)
 def collate(batch,max_length):
-    x=torch.stack([b[0] for b in batch]); y=torch.stack([b[1] for b in batch]); return x,y
-def sequences(corpus,tokenizer,max_length=256):
-    result=[]
+    x=pad_sequence([b[0] for b in batch],batch_first=True,padding_value=0)
+    y=pad_sequence([b[1] for b in batch],batch_first=True,padding_value=0)
+    return x,y
+def sequences(corpus,tokenizer,max_length=256,domains:Iterable[str]|None=None):
+    result=[]; allowed=set(domains or [])
     for d in corpus.documents:
+        if allowed and d.domain not in allowed: continue
         ids=tokenizer.encode(d.text)
         for i in range(0,len(ids)-1,max_length):
             chunk=ids[i:i+max_length+1]

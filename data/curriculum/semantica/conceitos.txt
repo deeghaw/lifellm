@@ -1,0 +1,8 @@
+Cérebro é um órgão responsável pelo pensamento, memória e controle do corpo.
+Inteligência artificial é um campo da computação que cria sistemas capazes de aprender padrões.
+Aprendizado de máquina permite que computadores melhorem seu desempenho com exemplos.
+Rede neural é um modelo computacional inspirado na estrutura do cérebro.
+Treinamento é o processo de ajustar parâmetros de um modelo para reduzir erros.
+Generalização é a capacidade de aplicar conhecimento aprendido a novos exemplos.
+Linguagem natural é a forma como humanos se comunicam por palavras e frases.
+Semântica estuda o significado das palavras e expressões.

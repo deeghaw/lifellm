@@ -22,6 +22,36 @@ python main.py chat --checkpoint ID --message "Olá"
 
 O layout `runs/organism/checkpoints` guarda checkpoints, genomas e tokenizer. Cada geração possui diretório próprio.
 
+## Ciclo evolutivo e currículo
+
+O projeto agora possui currículo por domínio em `data/curriculum`:
+
+- linguagem
+- semântica
+- matemática
+- ciências
+- diálogo
+
+Para executar múltiplas gerações automaticamente:
+
+```bash
+python main.py evolve --data data/curriculum --cycles 3 --steps 100
+```
+
+Para baixar artigos da Wikipédia em português:
+
+```bash
+python main.py wikipedia --query "fotossíntese" --out data/wikipedia --pages 10
+```
+
+Depois inclua o diretório no treinamento:
+
+```bash
+python main.py evolve --data data/curriculum data/wikipedia --cycles 3 --steps 100
+```
+
+O replay cumulativo fica em `runs/organism/replay/replay.json`.
+
 ## Testes
 
 ```bash
