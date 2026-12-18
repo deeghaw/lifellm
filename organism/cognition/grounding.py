@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
-import math
+import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+
+import torch
+import torch.nn.functional as F
 
 
 STOPWORDS = {
@@ -70,14 +73,45 @@ class Match:
 class GroundedKnowledge:
     """Answers from curated QA pairs and retrieved technical source passages."""
 
-    def __init__(self, project_root: Path | str):
+    def __init__(self, project_root: Path | str, model=None, tokenizer=None, semantic_top1: float = 0.0):
         self.project_root = Path(project_root).resolve()
         self.questions = self._load_questions()
+        self.semantic_records = self._semantic_records()
+        self.semantic_pairs = [(questions, answer_terms) for questions, answer_terms, _ in self.semantic_records]
         self.passages = self._load_passages()
+        self.model = model
+        self.tokenizer = tokenizer
+        self.semantic_top1 = semantic_top1
+        self.semantic_enabled = model is not None and tokenizer is not None and semantic_top1 >= 0.2
+        self.semantic_answer_vectors = self._encode_answers() if self.semantic_enabled else None
 
     @property
     def summary(self) -> str:
-        return f"{len(self.questions)} respostas e {len(self.passages)} trechos técnicos"
+        status = f"associação {self.semantic_top1:.0%}" if self.semantic_enabled else "associação em formação"
+        return f"{status} · {len(self.questions)} perguntas · {len(self.passages)} trechos"
+
+    def _semantic_records(self) -> list[tuple[list[str], str, str]]:
+        by_answer: dict[str, list[Evidence]] = {}
+        for item in self.questions:
+            by_answer.setdefault(_plain(item.answer), []).append(item)
+        pairs = []
+        for items in by_answer.values():
+            questions = {" ".join(sorted(item.terms)) for item in items if item.terms}
+            variants = sorted(questions, key=lambda text: (len(text.split()), text))
+            canonical = min(items, key=lambda item: (len(item.terms), len(item.question)))
+            answer_terms = " ".join(sorted(_terms(canonical.answer)))
+            if variants and answer_terms:
+                pairs.append((variants, answer_terms, canonical.answer))
+        return sorted(pairs, key=lambda pair: pair[0][0])
+
+    def split_semantic_pairs(self, validation_modulus: int = 5) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+        train, validation = [], []
+        for questions, answer, answer_text in self.semantic_records:
+            key = hashlib.sha256((_plain(questions[0]) + "\0" + _plain(answer_text)).encode("utf-8")).digest()[0]
+            (validation if key % validation_modulus == 0 else train).append((questions, answer))
+        if len(validation) < 2 and len(train) > 4:
+            validation.extend(train[-2:]); del train[-2:]
+        return train, validation
 
     @staticmethod
     def _add_pair(target: list[Evidence], question: str, answer: str, title: str) -> None:
@@ -186,6 +220,42 @@ class GroundedKnowledge:
                 best = match
         return best
 
+    def _vector(self, text: str):
+        tokens = " ".join(sorted(_terms(text)))
+        if not tokens:
+            return None
+        ignored={self.tokenizer.vocab.get(token,0) for token in ("<pad>","<bos>","<eos>","<unk>","<wb>")}
+        ids=[item for item in self.tokenizer.encode(tokens) if item not in ignored]
+        if not ids:
+            return None
+        device=next(self.model.parameters()).device
+        with torch.no_grad():
+            values=self.model.embed(torch.tensor(ids,dtype=torch.long,device=device)).mean(dim=0)
+            return F.normalize(values.float(),dim=0)
+
+    def _encode_answers(self):
+        vectors=[]; answers=[]
+        for _,answer_terms,answer_text in self.semantic_records:
+            vector=self._vector(answer_terms)
+            if vector is not None:
+                vectors.append(vector); answers.append(answer_text)
+        return (torch.stack(vectors),answers) if vectors else None
+
+    def _semantic_answer(self, query: str) -> str | None:
+        if not self.semantic_enabled or self.semantic_answer_vectors is None:
+            return None
+        vector=self._vector(query)
+        if vector is None:
+            return None
+        vectors,answers=self.semantic_answer_vectors
+        similarities=vectors@vector
+        top=min(2,len(answers))
+        values,indices=torch.topk(similarities,k=top)
+        best=float(values[0]); margin=best-float(values[1]) if top>1 else 1.0
+        if best>=0.68 and (margin>=0.035 or best>=0.9):
+            return answers[int(indices[0])]
+        return None
+
     def answer(self, query: str) -> str | None:
         qa_match = self._rank(query, self.questions)
         if qa_match and (
@@ -193,6 +263,10 @@ class GroundedKnowledge:
             or _terms(query) == qa_match.evidence.terms
         ):
             return qa_match.evidence.answer
+
+        semantic_answer=self._semantic_answer(query)
+        if semantic_answer:
+            return semantic_answer
 
         passage_match = self._rank(query, self.passages)
         if passage_match and passage_match.score >= 0.32 and passage_match.overlap >= 2:

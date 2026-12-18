@@ -5,6 +5,7 @@ from pathlib import Path
 from ..core.organism import OrganismFactory
 from ..knowledge.corpus import Corpus
 from ..knowledge.curriculum import DEFAULT_CURRICULUM
+from ..cognition.grounding import GroundedKnowledge
 from ..knowledge.tokenizer import Tokenizer
 from ..learning.replay import ReplayBuffer
 from ..learning.trainer import Trainer, SequenceDataset, sequences
@@ -128,14 +129,33 @@ class Lifecycle:
                 if holdout_items:
                     holdout_data=SequenceDataset(holdout_items,model.config.max_seq_len)
                     domain_metrics[stage.name]["eval_loss"]=trainer.evaluate(holdout_data,batch_size=trainer.batch_size,max_batches=10)
+                    domain_metrics[stage.name]["token_eval_loss"]=domain_metrics[stage.name]["eval_loss"]
             stage_log=f"[train:{stage.name}] loss={domain_metrics[stage.name]['train_loss']:.4f}"
-            if "eval_loss" in domain_metrics[stage.name]: stage_log+=f" eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}"
+            if stage.name=="dialogue": stage_log=f"[train:dialogue] token_loss={domain_metrics[stage.name]['train_loss']:.4f}"
+            if "eval_loss" in domain_metrics[stage.name]: stage_log+=f" token_eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}" if stage.name=="dialogue" else f" eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}"
             print(f"{stage_log} seqs={len(stage_items)}",flush=True)
+        grounded=GroundedKnowledge(Path(__file__).resolve().parents[2]); pair_train,pair_eval=grounded.split_semantic_pairs()
+        if len(pair_train)>=2 and len(pair_eval)>=2:
+            association_loss=trainer.train_semantic_pairs(pair_train,parent_tokenizer,epochs=6,batch_size=min(16,max(2,trainer.batch_size)),max_batches=12)
+            association_eval=trainer.evaluate_semantic_pairs(pair_eval,parent_tokenizer)
+            dialogue_metrics=domain_metrics.setdefault("dialogue",{"train_loss":float("inf"),"sequences":0})
+            dialogue_metrics.update({"association_loss":association_loss,"association_eval_loss":association_eval["loss"],"association_top1":association_eval["top1"],"association_train_pairs":len(pair_train),"association_validation_pairs":association_eval["pairs"]})
+            print(f"[meaning:dialogue] train_loss={association_loss:.4f} validation_loss={association_eval['loss']:.4f} top1={association_eval['top1']:.4f} train_pairs={len(pair_train)} validation_pairs={association_eval['pairs']}",flush=True)
         replay_items=sequences(eval_corpus,parent_tokenizer,model.config.max_seq_len); eval_data=SequenceDataset(replay_items,model.config.max_seq_len); eval_loss=trainer.evaluate(eval_data,batch_size=trainer.batch_size,max_batches=10) if replay_items else float("inf")
         print(f"[eval] loss={eval_loss:.4f} params={model.parameter_count()}",flush=True)
         metrics={"train_loss":sum(v["train_loss"] for v in domain_metrics.values())/max(len(domain_metrics),1),"eval_loss":eval_loss,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"corpus_documents":len(corpus),"new_documents":len(new_docs),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,metrics,training_step=trainer.step); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); return model,genome,metrics
     def mature(self,parent_id,steps=50):
-        model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device); corpus=Corpus(self.root/"replay"); corpus.documents=self.replay.sample_stratified(2000,{"dialogo":400,"programacao":400,"infra_redes":400}); corpus.documents=[d for d in corpus.documents if d.domain!="dialogo" or int(d.digest[:2],16)%10!=0]; data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len); trainer=Trainer(model); self._restore_training(trainer,training,model,model); history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=max(1,steps//10)) for _ in range(max(1,steps//20))]; metrics={"maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":genome.generation,"round":genome.generation}; genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,tokenizer,trainer.optimizer,trainer.scheduler,metrics,training_step=trainer.step); return model,genome,metrics
+        model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device); corpus=Corpus(self.root/"replay"); corpus.documents=self.replay.sample_stratified(2000,{"dialogo":400,"programacao":400,"infra_redes":400}); corpus.documents=[d for d in corpus.documents if d.domain!="dialogo" or int(d.digest[:2],16)%10!=0]; data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len); trainer=Trainer(model); self._restore_training(trainer,training,model,model); history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=max(1,steps//10)) for _ in range(max(1,steps//20))]; metrics={"maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":genome.generation,"round":genome.generation}
+        grounded=GroundedKnowledge(Path(__file__).resolve().parents[2]); pair_train,pair_eval=grounded.split_semantic_pairs()
+        if len(pair_train)>=2 and len(pair_eval)>=2:
+            association_loss=trainer.train_semantic_pairs(pair_train,tokenizer,epochs=2,batch_size=min(16,max(2,trainer.batch_size)),max_batches=12); association_eval=trainer.evaluate_semantic_pairs(pair_eval,tokenizer)
+            metrics.update({"association_loss":association_loss,"association_eval_loss":association_eval["loss"],"association_top1":association_eval["top1"],"association_validation_pairs":association_eval["pairs"]})
+            print(f"[meaning:dialogue] stage=mature train_loss={association_loss:.4f} validation_loss={association_eval['loss']:.4f} top1={association_eval['top1']:.4f} train_pairs={len(pair_train)} validation_pairs={association_eval['pairs']}",flush=True)
+        genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,tokenizer,trainer.optimizer,trainer.scheduler,metrics,training_step=trainer.step)
+        report_path=self.root/f"report-{genome.organism_id}.json"
+        if report_path.exists() and "association_top1" in metrics:
+            report=json.loads(report_path.read_text(encoding="utf-8")); report.setdefault("domains",{}).setdefault("dialogue",{}).update({key:metrics[key] for key in ("association_loss","association_eval_loss","association_top1","association_validation_pairs")}); report["maturation_loss"]=metrics["maturation_loss"]; save_report(report_path,report)
+        return model,genome,metrics
     def grow(self,parent_id,mutation):
         model,genome,tokenizer=self.factory.evolve(parent_id,mutation); self._set_current(genome.organism_id); return model,genome,tokenizer
     def grow_current(self,mutation=None):
@@ -160,7 +180,11 @@ class Lifecycle:
             if key in old and new[key].shape==old[key].shape: new[key].copy_(old[key])
         grown.load_state_dict(new)
         trainer=Trainer(grown); self._restore_training(trainer,training,model,grown)
-        genome.generation+=1; genome.architecture=arch; genome.mutations.append(mode); genome.metrics.setdefault("history",[]).append({"stage":"grown","parameters":grown.parameter_count(),"generation":genome.generation}); self.store.save_generation(grown,genome,tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"grown","parameters":grown.parameter_count()},training_step=trainer.step); self._set_current(genome.organism_id); return grown,genome,tokenizer
+        genome.generation+=1; genome.architecture=arch; genome.mutations.append(mode); genome.metrics.setdefault("history",[]).append({"stage":"grown","parameters":grown.parameter_count(),"generation":genome.generation}); self.store.save_generation(grown,genome,tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"grown","parameters":grown.parameter_count()},training_step=trainer.step); self._set_current(genome.organism_id)
+        report_path=self.root/f"report-{genome.organism_id}.json"
+        if report_path.exists():
+            report=json.loads(report_path.read_text(encoding="utf-8")); report.update({"generation":genome.generation,"round":genome.generation,"parameters":grown.parameter_count(),"parameter_count":grown.parameter_count(),"layers":grown.config.n_layers,"d_model":grown.config.d_model,"stage":"grown"}); save_report(report_path,report)
+        return grown,genome,tokenizer
     def evolve_cycles(self,data_paths,cycles=3,steps=100,grow_every=1):
         model,genome,tokenizer=self.genesis(data_paths); results=[{"id":genome.organism_id,"generation":0,"parameters":model.parameter_count()}]
         for i in range(cycles):

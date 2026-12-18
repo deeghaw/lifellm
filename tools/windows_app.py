@@ -94,7 +94,7 @@ class OrganismApp(tk.Tk):
         cards = ttk.Frame(self, padding=(24, 8, 24, 14))
         cards.pack(fill="x")
         self.metric_labels = {}
-        for key, title, value in (("stage", "ETAPA", "Parado"), ("generation", "GERAÇÃO", "—"), ("loss", "AVALIAÇÃO", "—"), ("dialogue_loss", "DIÁLOGO · VALIDAÇÃO", "—"), ("corpus", "ACERVO", "—")):
+        for key, title, value in (("stage", "ETAPA", "Parado"), ("generation", "GERAÇÃO", "—"), ("loss", "AVALIAÇÃO", "—"), ("meaning_top1", "SIGNIFICADO · QA TOP1", "—"), ("corpus", "ACERVO", "—")):
             card = ttk.Frame(cards, style="Panel.TFrame", padding=(14, 10))
             card.pack(side="left", fill="x", expand=True, padx=(0, 9))
             ttk.Label(card, text=title, style="MetricName.TLabel").pack(anchor="w")
@@ -233,7 +233,7 @@ class OrganismApp(tk.Tk):
 
         toolbar = ttk.Frame(panel, style="Panel.TFrame")
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        self.chat_status = tk.StringVar(value="O chat fica disponível após a primeira geração do organismo.")
+        self.chat_status = tk.StringVar(value="O chat usa respostas e fontes técnicas do currículo após a primeira geração.")
         ttk.Label(toolbar, textvariable=self.chat_status, style="Panel.TLabel").pack(side="left", fill="x", expand=True)
         self.chat_refresh_button = ttk.Button(toolbar, text="Atualizar modelo", command=self.refresh_chat_model)
         self.chat_refresh_button.pack(side="right")
@@ -485,9 +485,9 @@ class OrganismApp(tk.Tk):
         self.events.put(("done", result))
 
     def _parse_progress(self, line: str):
-        if line.startswith("[train:dialogue]"):
-            match = re.search(r"eval_loss=([\d.]+)", line)
-            if match: self.events.put(("metric", ("dialogue_loss", match.group(1))))
+        if line.startswith("[meaning:dialogue]"):
+            match = re.search(r"top1=([\d.]+)", line)
+            if match: self.events.put(("metric", ("meaning_top1", f"{float(match.group(1)):.0%}")))
         match = re.search(r"\[train\] gen=(\d+) eval_loss=([\d.]+)", line)
         if match:
             self.events.put(("metric", ("generation", match.group(1))))
@@ -575,7 +575,7 @@ class OrganismApp(tk.Tk):
         self.destroy()
 
     def _append_log(self, text: str):
-        tag = "error" if "erro" in text.lower() or "traceback" in text.lower() else ("metric" if text.startswith(("[eval]", "[train]", "[mature]", "[grow]", "[feed]")) else None)
+        tag = "error" if "erro" in text.lower() or "traceback" in text.lower() else ("metric" if text.startswith(("[eval]", "[train]", "[mature]", "[grow]", "[feed]", "[meaning:")) else None)
         if tag: self.log.insert(tk.END, text, tag)
         else: self.log.insert(tk.END, text)
         self.log.see(tk.END)

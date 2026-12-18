@@ -40,7 +40,9 @@ python tools/generate_curriculum.py
 python tools/generate_dialogue.py
 ```
 
-O gerador de diálogo produz pares em português com o formato `Pergunta: ... Resposta: ...`, incluindo programação, Python e redes. O chat usa o mesmo prefixo durante a geração. O ciclo registra a perda de validação do domínio `dialogo`, e a interface mostra esse valor em um cartão separado da avaliação geral. A maturação mantém exemplos de diálogo, programação e redes no replay para não deixar essas habilidades desaparecerem entre ciclos.
+O gerador de diálogo produz pares em português com o formato `Pergunta: ... Resposta: ...`, incluindo programação, Python e redes. O modelo continua sendo treinado nesse formato. O ciclo registra a perda de validação do domínio `dialogo`, e a interface mostra esse valor em um cartão separado da avaliação geral. A maturação mantém exemplos de diálogo, programação e redes no replay para não deixar essas habilidades desaparecerem entre ciclos.
+
+A perda de tokens não mede se uma resposta corresponde ao sentido da pergunta; a UI a identifica como `token loss`. Cada ciclo também alinha representações de perguntas às respostas correspondentes com exemplos negativos em lote e mede `QA top-1` num conjunto de pares reservado para validação. A aba Chat usa essa associação junto da busca por termos e dos trechos das fontes técnicas. Responde com uma resposta do currículo ou um trecho identificado por fonte; sem evidência suficiente, pede mais contexto em vez de improvisar uma continuação.
 
 Os arquivos gerados ficam em `data/curriculum/<dominio>/gerado/` (ou `raciocinio/`) e são ignorados pelo git — regenere após um clone limpo.
 

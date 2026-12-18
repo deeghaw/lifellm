@@ -3,6 +3,7 @@ from typing import Iterable
 import os
 import random
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset, SubsetRandomSampler
 from torch.nn.utils.rnn import pad_sequence
 
@@ -92,3 +93,64 @@ class Trainer:
             with self._amp(): _,loss=self.model(x,y)
             total+=float(loss); count+=1
         return total/max(count,1)
+
+    @staticmethod
+    def _pair_ids(pairs,tokenizer):
+        ignored={tokenizer.vocab.get(token,0) for token in ("<pad>","<bos>","<eos>","<unk>","<wb>")}
+        encoded=[]
+        for questions,answer in pairs:
+            if isinstance(questions,str): questions=[questions]
+            variants=[[i for i in tokenizer.encode(question) if i not in ignored] for question in questions]
+            variants=[q[:64] for q in variants if q]
+            a=[i for i in tokenizer.encode(answer) if i not in ignored]
+            if variants and a: encoded.append((variants,a[:96]))
+        return encoded
+
+    @staticmethod
+    def _mean_embedding(ids,embedding,device):
+        return embedding(torch.tensor(ids,dtype=torch.long,device=device)).mean(dim=0)
+
+    def train_semantic_pairs(self,pairs,tokenizer,epochs=3,batch_size=16,max_batches=12,temperature=0.12):
+        """Align each question representation with its paired answer, using in-batch negatives."""
+        encoded=self._pair_ids(pairs,tokenizer)
+        if len(encoded)<2: return 0.0
+        base_model=getattr(self.model,"_orig_mod",self.model)
+        embedding=base_model.embed
+        total=0.0; updates=0
+        self.model.train()
+        for _ in range(max(1,epochs)):
+            order=list(range(len(encoded))); random.shuffle(order)
+            batches=0
+            for start in range(0,len(order),batch_size):
+                chosen=order[start:start+batch_size]
+                if len(chosen)<2: continue
+                self.optimizer.zero_grad(set_to_none=True)
+                with self._amp():
+                    questions=torch.stack([self._mean_embedding(random.choice(encoded[i][0]),embedding,self.device) for i in chosen])
+                    answers=torch.stack([self._mean_embedding(encoded[i][1],embedding,self.device) for i in chosen])
+                    questions=F.normalize(questions.float(),dim=-1)
+                    answers=F.normalize(answers.float(),dim=-1)
+                    logits=questions@answers.T/temperature
+                    labels=torch.arange(len(chosen),device=self.device)
+                    loss=(F.cross_entropy(logits,labels)+F.cross_entropy(logits.T,labels))*0.5
+                if self.use_scaler:
+                    self.scaler.scale(loss).backward(); self.scaler.unscale_(self.optimizer)
+                    torch.nn.utils.clip_grad_norm_(base_model.parameters(),1.0); self.scaler.step(self.optimizer); self.scaler.update()
+                else:
+                    loss.backward(); torch.nn.utils.clip_grad_norm_(base_model.parameters(),1.0); self.optimizer.step()
+                self.scheduler.step(); self.step+=1; total+=float(loss.detach()); updates+=1; batches+=1
+                if max_batches and batches>=max_batches: break
+        return total/max(updates,1)
+
+    @torch.no_grad()
+    def evaluate_semantic_pairs(self,pairs,tokenizer,temperature=0.12):
+        """Measure question-to-answer retrieval on pairs held out from alignment updates."""
+        encoded=self._pair_ids(pairs,tokenizer)
+        if len(encoded)<2: return {"loss":float("inf"),"top1":0.0,"pairs":len(encoded)}
+        base_model=getattr(self.model,"_orig_mod",self.model); embedding=base_model.embed
+        questions=torch.stack([self._mean_embedding(variants[0],embedding,self.device) for variants,_ in encoded])
+        answers=torch.stack([self._mean_embedding(a,embedding,self.device) for _,a in encoded])
+        questions=F.normalize(questions.float(),dim=-1); answers=F.normalize(answers.float(),dim=-1)
+        logits=questions@answers.T/temperature
+        labels=torch.arange(len(encoded),device=self.device)
+        return {"loss":float(F.cross_entropy(logits,labels)),"top1":float((logits.argmax(dim=-1)==labels).float().mean()),"pairs":len(encoded)}
