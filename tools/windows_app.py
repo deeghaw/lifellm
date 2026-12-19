@@ -233,7 +233,7 @@ class OrganismApp(tk.Tk):
 
         toolbar = ttk.Frame(panel, style="Panel.TFrame")
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        self.chat_status = tk.StringVar(value="O chat usa respostas e fontes técnicas do currículo após a primeira geração.")
+        self.chat_status = tk.StringVar(value="O chat gera a resposta com o modelo do checkpoint atual.")
         ttk.Label(toolbar, textvariable=self.chat_status, style="Panel.TLabel").pack(side="left", fill="x", expand=True)
         self.chat_refresh_button = ttk.Button(toolbar, text="Atualizar modelo", command=self.refresh_chat_model)
         self.chat_refresh_button.pack(side="right")

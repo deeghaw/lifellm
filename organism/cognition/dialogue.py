@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -60,21 +61,53 @@ class ChatSession:
 
         raise RuntimeError(f"Não foi possível carregar uma geração estável do checkpoint: {last_error}")
 
-    def reply(self, history: list[tuple[str, str]], max_new_tokens: int = 64) -> str:
-        recent_user_turns = [text for role, text in history if role == "user"][-2:]
-        query = recent_user_turns[-1].strip() if recent_user_turns else ""
-        follow_up_starts = ("e no ", "e na ", "e para ", "e em ", "e nesse ", "e nessa ", "isso ", "nesse caso", "nessa situação")
-        if len(recent_user_turns) > 1 and query.casefold().startswith(follow_up_starts):
-            query = f"{recent_user_turns[-2]} {query}"
-        if not query:
+    @staticmethod
+    def _dialogue_prompt(history: list[tuple[str, str]]) -> str:
+        parts = []
+        for role, text in history:
+            if role == "user":
+                parts.append(f"Pergunta: {text}")
+            elif role == "assistant":
+                parts.append(f"Resposta: {text}")
+        prompt = " ".join(parts).strip()
+        if prompt and not prompt.endswith("Resposta:"):
+            prompt += " Resposta:"
+        return prompt
+
+    def _generate_reply(self, history: list[tuple[str, str]], max_new_tokens: int) -> str:
+        eos = self.tokenizer.vocab.get("<eos>")
+        prompt = self._dialogue_prompt(history)
+        if not prompt:
+            return ""
+        ids = self.tokenizer.encode(prompt)
+        if eos is not None and ids and ids[-1] == eos:
+            ids = ids[:-1]
+        if not ids:
+            return ""
+        with torch.no_grad():
+            generated = self.model.generate(
+                ids,
+                max_new=max_new_tokens,
+                temperature=0.8,
+                top_k=20,
+                top_p=0.9,
+                repetition_penalty=1.15,
+                stop_ids={eos} if eos is not None else None,
+            )
+        text = self.tokenizer.decode(generated).strip()
+        text = re.split(r"\s+Pergunta:", text, maxsplit=1)[0].strip()
+        if text.casefold().startswith("resposta:"):
+            text = text.split(":", 1)[1].strip()
+        return text
+
+    def reply(self, history: list[tuple[str, str]], max_new_tokens: int = 96) -> str:
+        generated = self._generate_reply(history, max_new_tokens)
+        if generated:
+            return generated
+        recent_user_turns = [text for role, text in history if role == "user"]
+        if not recent_user_turns:
             return "Escreva uma pergunta sobre programação, infraestrutura de redes ou o material do currículo."
-        answer = self.knowledge.answer(query)
-        if answer:
-            return answer
-        return (
-            "Não encontrei evidência suficiente no currículo técnico para responder com segurança. "
-            "Acrescente o sistema ou protocolo envolvido, o comportamento esperado e a mensagem de erro, se houver."
-        )
+        return "(o modelo não gerou texto para esta entrada — aumente max_new_tokens ou treine mais)"
 
 
 def chat(checkpoint_id: str, message: str, device=None, root="runs/organism") -> str:
