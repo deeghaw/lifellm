@@ -26,6 +26,12 @@ def sequences(corpus,tokenizer,max_length=256,domains:Iterable[str]|None=None,ca
     result=[]; allowed=set(domains or [])
     for d in corpus.documents:
         if allowed and d.domain not in allowed: continue
+        if d.ids is not None:
+            ids=d.ids
+            for i in range(0,len(ids)-1,max_length):
+                chunk=ids[i:i+max_length+1]
+                if len(chunk)>4: result.append(chunk)
+            continue
         chunks=cache.get(d.digest) if cache is not None else None
         if chunks is None:
             ids=tokenizer.encode(d.text); chunks=[]
@@ -107,7 +113,7 @@ class Trainer:
         student_parameters = list(student.parameters())
         student_grad_flags = [parameter.requires_grad for parameter in student_parameters]
         for name, parameter in student.named_parameters():
-            should_train = any(name.startswith(prefix) for prefix in trainable_prefixes)
+            should_train = trainable_prefixes is None or any(name.startswith(prefix) for prefix in trainable_prefixes)
             parameter.requires_grad_(should_train)
             if should_train:
                 trainable.append(parameter)

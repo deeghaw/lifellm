@@ -65,9 +65,17 @@ Parâmetros úteis:
 |---|---|---:|
 | `--steps` | orçamento de passos por etapa de treino | 100 |
 | `--mature-steps` | passos de maturação sobre replay | 50 |
-| `--grow-every` | crescer uma camada a cada N ciclos; 0 desativa | 3 |
+| `--grow-every` | crescer a cada N ciclos; 0 desativa | 3 |
+| `--grow-mode` | modo de crescimento: `moe`, `layers`, `experts`, `ffn`, `dmodel` | `moe` |
+| `--grow-delta` | unidades adicionadas em `experts`/`ffn` | 1 |
+| `--grow-repeat` | fator de duplicação em `dmodel` | 2 |
+| `--grow-boost` | impulso temporário de logits dos experts novos durante a destilação | 3.0 |
+| `--max-d-ff` | teto de `d_ff` para crescimento em largura | 8192 |
 | `--max-new-vocab` | limite de palavras adicionadas ao vocabulário por ciclo | 256 |
 | `--max-new-ngrams` | limite de subtermos adicionados por ciclo | 64 |
+| `--replay-sample-size` | documentos de replay por ciclo; vazio usa o arquivo completo | tudo |
+| `--epoch-max-batches` | teto de batches por época de treino; vazio sem teto | sem teto |
+| `--eval-docs-per-domain` | documentos de validação por domínio | 512 |
 | `--cycles` | ciclos a executar; se omitido, continua | contínuo |
 | `--epub-per-cycle` / `--epub-growth` | capítulos EPUB e aumento por geração | 1 / 0 |
 | `--wiki-topics` / `--wiki-topic-per-cycle` | consultas e artigos por ciclo | — / 4 |
@@ -77,13 +85,21 @@ Parâmetros úteis:
 
 ## Crescimento incremental e preservação do aprendizado
 
-O fluxo de `develop` mantém versões imutáveis ligadas por parentesco. O replay deduplica conteúdo e não tem limite de entradas por padrão. Cada ciclo percorre todos os documentos de treino arquivados; a partição estável de validação fica fora do gradiente. Não há teto de 2.000 documentos nem corte de batches no treino ou na destilação de crescimento. Os relatórios registram cobertura e quantos documentos antigos e novos entraram no treino. É possível configurar um limite de replay explicitamente ao instanciar `Lifecycle`, mas o CLI usa o arquivo completo. O tempo de cada ciclo cresce com o tamanho do acervo.
+O fluxo de `develop` mantém versões imutáveis ligadas por parentesco. O replay deduplica conteúdo e não tem limite de entradas por padrão. Cada ciclo percorre todos os documentos de treino arquivados; a partição estável de validação fica fora do gradiente. Não há teto de 2.000 documentos nem corte de batches no treino ou na destilação de crescimento por padrão — `--replay-sample-size` e `--epoch-max-batches` permitem fatiar o custo por ciclo de forma explícita. Os relatórios registram cobertura e quantos documentos antigos e novos entraram no treino. É possível configurar um limite de replay explicitamente ao instanciar `Lifecycle`, mas o CLI usa o arquivo completo por padrão. O tempo de cada ciclo cresce com o tamanho do acervo.
 
-O crescimento automático é progressivo: adiciona uma camada residual MoE com quatro experts e roteamento top-2. As camadas antigas são copiadas, e a nova começa como identidade para preservar a função do modelo. Uma perda auxiliar balanceia o uso dos experts. O treino de crescimento atualiza apenas a camada nova usando todos os exemplos do replay de treino e destilação do checkpoint pai, sem teto de batches por padrão. O novo checkpoint só vira o atual quando a perda de validação por domínio não piora além da tolerância configurada. Candidatos rejeitados continuam salvos para auditoria; o checkpoint pai permanece ativo.
+O crescimento automático é progressivo e oferece cinco modos via `--grow-mode`:
 
-O parâmetro `--grow-every` controla a frequência, mas crescimento só é aceito com dados fixos de validação e exemplos de replay. Isso adapta crescimento progressivo, expansão de camadas, morfismo funcional por identidade e replay para aprendizado contínuo. Não é uma implementação do Progressive Growing of GANs, que foi proposto para GANs e resolução de imagens. Expansão por largura ou quantidade de cabeças está desativada no fluxo validado porque ainda exige uma migração de pesos que preserve a função.
+- `moe` (padrão): adiciona uma camada residual MoE com quatro experts e roteamento top-2.
+- `layers`: adiciona uma camada residual densa.
+- `experts`: adiciona experts às camadas MoE existentes (largura esparsa). Experts novos começam como cópias ruidosas de experts antigos com logit de roteador levemente menor; durante a destilação um impulso temporário de logits garante que recebam tokens e aprendam a função do professor.
+- `ffn`: alarga `d_ff` com unidades ocultas novas iniciadas em zero — preservação exata da função.
+- `dmodel`: duplica `d_model` e `n_heads` por fator `--grow-repeat` (Net2Net por canal). Consumidores dividem pesos por k, produtores replicam saídas e a atenção é duplicada por cabeça, preservando a função; o head é desempilhado (`head_tied=False`) porque os pesos empatados não admitem a transformação exata. Ruído pequeno quebra a simetria entre canais duplicados.
 
-O replay mantém todos os documentos que foram ingeridos, sem limite de entradas por padrão. Cada leitura de corpus ainda tem o teto de 100 mil documentos definido em `Corpus.load`; fontes maiores precisam ser processadas em lotes para que todo o material entre no replay. O arquivo `runs/organism/replay/replay.json` e o uso de memória crescem com o conteúdo; para escala maior, o armazenamento deve migrar para um índice e arquivos particionados. A avaliação mede retenção observável nos domínios testados, não consciência nem propriedades biológicas.
+As camadas antigas são copiadas, e as unidades novas começam como identidade para preservar a função do modelo. Uma perda auxiliar balanceia o uso dos experts. O treino de crescimento atualiza apenas os parâmetros novos usando todos os exemplos do replay de treino e destilação do checkpoint pai, sem teto de batches por padrão (`growth_distill_batches` limita quando configurado). O novo checkpoint só vira o atual quando a perda de validação por domínio não piora além da tolerância configurada; nos modos `layers`, `moe` e `ffn` também se exige erro de identidade abaixo de 1e-5. Candidatos rejeitados continuam salvos para auditoria; o checkpoint pai permanece ativo.
+
+O parâmetro `--grow-every` controla a frequência. Crescimento só é aceito com dados fixos de validação e exemplos de replay. Isso adapta crescimento progressivo, expansão por profundidade e largura, morfismo funcional por identidade e replay para aprendizado contínuo. Não é uma implementação do Progressive Growing of GANs, que foi proposto para GANs e resolução de imagens.
+
+O replay é persistido de forma particionada em `runs/organism/replay/`: `index.json` guarda metadados (digests, domínio, origem, arquivo e linha do shard) e `shards/shard_*.jsonl` guardam texto e ids de token já codificados. Como o vocabulário só cresce por acréscimo, os ids permanecem válidos entre ciclos e o treino não retokeniza o acervo. Arquivos-fonte já ingeridos são reconhecidos por tamanho e data de modificação, então cada ciclo lê apenas conteúdo novo. Entradas migradas de um `replay.json` antigo não têm ids e são codificadas sob demanda em memória. Um replay antigo em `replay.json` é importado automaticamente na primeira carga. `Corpus.load` ainda tem o teto de 100 mil documentos por chamada; fontes maiores precisam ser processadas em lotes. O uso de memória do índice cresce com o conteúdo; para escala maior, o índice deve migrar para um armazenamento próprio. A avaliação mede retenção observável nos domínios testados, não consciência nem propriedades biológicas.
 
 ## Pastas importantes
 

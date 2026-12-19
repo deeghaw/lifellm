@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 
@@ -6,9 +7,11 @@ import torch
 
 from organism.core.lifecycle import Lifecycle
 from organism.core.organism import OrganismFactory
+from organism.knowledge.corpus import Corpus, Document
 from organism.knowledge.curriculum import curriculum_paths
 from organism.knowledge.tokenizer import Tokenizer
-from organism.learning.replay import ReplayBuffer
+from organism.learning.replay import ReplayBuffer, ShardedReplay
+from organism.learning.trainer import sequences
 from organism.neural.model import OrganismModel
 from organism.storage.checkpoints import CheckpointStore
 
@@ -209,3 +212,121 @@ def test_rejected_growth_keeps_parent_current_and_candidate_auditable():
         assert returned_genome.organism_id == parent.organism_id
         assert lifecycle.current_id() == parent.organism_id
         assert result["candidate_id"] in lifecycle.store.registry["organisms"]
+
+
+def _tiny_corpus(texts):
+    corpus = Corpus(Path("data/knowledge"))
+    corpus.documents = [Document(text, "amostras.txt", "programacao") for text in texts]
+    return corpus
+
+
+def test_sharded_replay_persists_token_ids():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory) / "replay"
+        tokenizer = Tokenizer()
+        texts = [f"documento de teste numero {i} com conteudo variado" for i in range(5)]
+        replay = ShardedReplay.load(root, shard_size=3)
+        replay.add(_tiny_corpus(texts), "teste", tokenizer)
+        assert len(replay) == 5
+        assert (root / "index.json").exists() and list((root / "shards").glob("*.jsonl"))
+
+        loaded = ShardedReplay.load(root, shard_size=3)
+        assert len(loaded) == 5
+        entries = loaded.sample_entries(limit=10)
+        documents = loaded.materialize(entries, tokenizer)
+        assert len(documents) == 5
+        by_text = {doc.text: doc for doc in documents}
+        for text in texts:
+            assert by_text[text].ids == tokenizer.encode(text)
+        train, validation = loaded.partition()
+        assert len(train) + len(validation) == 5
+
+
+def test_sharded_replay_file_tracking_skips_unchanged():
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "doc.txt"
+        source.write_text("primeiro documento de exemplo", encoding="utf-8")
+        replay = ShardedReplay.load(Path(directory) / "replay")
+        assert replay.file_changed(source)
+        replay.mark_files([source])
+        assert not replay.file_changed(source)
+        source.write_text("primeiro documento de exemplo\n\nsegundo documento novo", encoding="utf-8")
+        assert replay.file_changed(source)
+
+
+def test_sharded_replay_migrates_legacy_json():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory) / "replay"
+        root.mkdir()
+        entries = [{"text": f"legado {i}", "source": "velho.txt", "domain": "geral",
+                    "digest": f"d{i}", "content_digest": f"c{i}"} for i in range(4)]
+        (root / "replay.json").write_text(json.dumps(entries), encoding="utf-8")
+        replay = ShardedReplay.load(root)
+        assert len(replay) == 4
+        docs = replay.materialize(replay.sample_entries(limit=10))
+        assert {doc.text for doc in docs} == {f"legado {i}" for i in range(4)}
+
+
+def test_sequences_use_cached_ids():
+    tokenizer = Tokenizer()
+    doc = Document("um dois tres quatro cinco seis", "x", "geral", ids=[1, 2, 3, 4, 5, 6, 7, 8, 9])
+    corpus = Corpus(Path("data/knowledge"))
+    corpus.documents = [doc]
+    items = sequences(corpus, tokenizer, max_length=4)
+    assert items and all(len(item) <= 5 for item in items)
+
+
+def _grown_arch(parent_arch, **overrides):
+    arch = dict(parent_arch)
+    arch.update(overrides)
+    return arch
+
+
+def test_ffn_growth_preserves_function():
+    torch.manual_seed(3)
+    parent = OrganismModel(vocab_size=24, d_model=16, n_heads=2, n_layers=1, d_ff=8, max_seq_len=16, dropout=0.0)
+    lifecycle = Lifecycle.__new__(Lifecycle)
+    grown = OrganismModel(vocab_size=24, d_model=16, n_heads=2, n_layers=1, d_ff=16, max_seq_len=16, dropout=0.0)
+    lifecycle._graft_same_shape(grown, parent)
+    lifecycle._graft_ffn(grown, parent)
+    parent.eval(); grown.eval()
+    x = torch.randint(1, 24, (2, 10))
+    with torch.no_grad():
+        expected, _ = parent(x)
+        actual, _ = grown(x)
+    torch.testing.assert_close(expected, actual, atol=1e-6, rtol=1e-6)
+
+
+def test_experts_growth_copies_router_and_experts():
+    torch.manual_seed(5)
+    arch = {"vocab_size": 24, "d_model": 16, "n_heads": 2, "n_layers": 1, "d_ff": 8,
+            "max_seq_len": 16, "dropout": 0.0, "moe_layers": [0], "num_experts": 2, "moe_top_k": 1}
+    parent = OrganismModel(**arch)
+    lifecycle = Lifecycle.__new__(Lifecycle)
+    grown = OrganismModel(**_grown_arch(arch, num_experts=4))
+    lifecycle._graft_same_shape(grown, parent)
+    lifecycle._graft_experts(grown, parent, 2, router_margin=1.0, noise_scale=0.0)
+    new_mlp = grown.blocks[0].mlp
+    old_mlp = parent.blocks[0].mlp
+    assert new_mlp.router.weight.shape[0] == 4
+    assert len(new_mlp.experts) == 4
+    assert torch.equal(new_mlp.router.weight[0], old_mlp.router.weight[0])
+    for e in range(2):
+        for name, value in new_mlp.experts[e].state_dict().items():
+            assert torch.equal(value, old_mlp.experts[e].state_dict()[name])
+
+
+def test_dmodel_growth_preserves_function():
+    torch.manual_seed(11)
+    arch = {"vocab_size": 24, "d_model": 8, "n_heads": 2, "n_layers": 1, "d_ff": 16,
+            "max_seq_len": 16, "dropout": 0.0, "moe_layers": [0], "num_experts": 2, "moe_top_k": 1}
+    parent = OrganismModel(**arch)
+    lifecycle = Lifecycle.__new__(Lifecycle)
+    grown = OrganismModel(**_grown_arch(arch, d_model=16, n_heads=4, head_tied=False))
+    lifecycle._graft_dmodel(grown, parent, 2)
+    parent.eval(); grown.eval()
+    x = torch.randint(1, 24, (2, 10))
+    with torch.no_grad():
+        expected, _ = parent(x)
+        actual, _ = grown(x)
+    torch.testing.assert_close(expected, actual, atol=1e-5, rtol=1e-5)

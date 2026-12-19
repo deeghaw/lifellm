@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 @dataclass(frozen=True)
 class ModelConfig:
     vocab_size:int=1000; d_model:int=128; n_layers:int=4; n_heads:int=4; d_ff:int=512; max_seq_len:int=256; dropout:float=0.1
-    moe_layers:tuple[int,...]=(); num_experts:int=4; moe_top_k:int=2; moe_aux_loss_weight:float=0.01
+    moe_layers:tuple[int,...]=(); num_experts:int=4; moe_top_k:int=2; moe_aux_loss_weight:float=0.01; head_tied:bool=True
     def __post_init__(self):
         if self.d_model%self.n_heads: raise ValueError("d_model must be divisible by n_heads")
         object.__setattr__(self,"moe_layers",tuple(int(i) for i in self.moe_layers))
@@ -34,6 +34,7 @@ class SparseMixtureOfExperts(nn.Module):
         self._routing_load_sum=None
         self._routing_probability_sum=None
         self._routing_token_count=0
+        self.logit_boost=None
 
     def reset_routing_stats(self):
         self._routing_load_sum=None
@@ -53,7 +54,11 @@ class SparseMixtureOfExperts(nn.Module):
 
     def forward(self,x,token_mask=None,calculate_auxiliary_loss=True):
         flat=x.reshape(-1,x.shape[-1])
-        probabilities=F.softmax(self.router(flat).float(),dim=-1)
+        router_logits=self.router(flat).float()
+        if self.logit_boost:
+            count,value=self.logit_boost
+            router_logits[..., -count:]=router_logits[..., -count:]+value
+        probabilities=F.softmax(router_logits,dim=-1)
         top_probabilities,top_indices=probabilities.topk(self.top_k,dim=-1)
         top_probabilities=top_probabilities/top_probabilities.sum(dim=-1,keepdim=True).clamp_min(1e-9)
         output=torch.zeros_like(flat)
@@ -102,7 +107,13 @@ class Block(nn.Module):
         return x+h,auxiliary_loss
 
 class OrganismModel(nn.Module):
-    def __init__(self,**kwargs): super().__init__(); self.config=ModelConfig(**kwargs); c=self.config; self.embed=nn.Embedding(c.vocab_size,c.d_model); self.pos=nn.Embedding(c.max_seq_len,c.d_model); self.blocks=nn.ModuleList([Block(c,i) for i in range(c.n_layers)]); self.ln_f=nn.LayerNorm(c.d_model); self.head=nn.Linear(c.d_model,c.vocab_size,bias=False); self.head.weight=self.embed.weight; self.apply(self._init)
+    def __init__(self,**kwargs):
+        super().__init__(); self.config=ModelConfig(**kwargs); c=self.config
+        self.embed=nn.Embedding(c.vocab_size,c.d_model); self.pos=nn.Embedding(c.max_seq_len,c.d_model)
+        self.blocks=nn.ModuleList([Block(c,i) for i in range(c.n_layers)]); self.ln_f=nn.LayerNorm(c.d_model)
+        self.head=nn.Linear(c.d_model,c.vocab_size,bias=False)
+        if c.head_tied: self.head.weight=self.embed.weight
+        self.apply(self._init)
     @staticmethod
     def _init(m):
         if isinstance(m,nn.Linear): nn.init.normal_(m.weight,std=0.02); nn.init.zeros_(m.bias) if m.bias is not None else None

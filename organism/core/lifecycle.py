@@ -1,22 +1,21 @@
 from __future__ import annotations
-import hashlib
 import json
 import torch
 from pathlib import Path
 from ..core.organism import OrganismFactory
-from ..knowledge.corpus import Corpus
+from ..knowledge.corpus import Corpus, is_legacy_dialogue_source
 from ..knowledge.curriculum import DEFAULT_CURRICULUM
 from ..cognition.grounding import GroundedKnowledge
 from ..knowledge.tokenizer import Tokenizer
-from ..learning.replay import ReplayBuffer
+from ..learning.replay import ReplayBuffer, ShardedReplay, entry_content_digest
 from ..learning.trainer import Trainer, SequenceDataset, sequences
 from ..cognition.evaluation import benchmark, save_report
 from ..storage.checkpoints import CheckpointStore, Genome
 from ..neural.model import OrganismModel
 
 class Lifecycle:
-    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,replay_sample_size=None,growth_distill_batches=None,growth_tolerance=0.05):
-        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ReplayBuffer.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
+    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=None,growth_distill_batches=None,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512):
+        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ShardedReplay.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
         if removed: print(f"[replay] removidos {removed} exemplos de dialogo legado com respostas incorretas",flush=True)
     def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0):
         from ..knowledge.wikidump import DumpFeeder
@@ -33,64 +32,74 @@ class Lifecycle:
     def attach_technical_docs(self,per_cycle=4,corpus_dir=Path("data/curriculum")):
         from ..knowledge.technicaldocs import TechnicalDocsFeeder
         feeder=TechnicalDocsFeeder(corpus_dir,self.root/"technical_work"); self.feeders.append((feeder,per_cycle,0)); return feeder
+    def _corpus_files(self,paths):
+        """Expand paths to ingestible files, mirroring Corpus.load filters."""
+        files=[]
+        for item in paths:
+            p=Path(item)
+            candidates=[p] if p.is_file() else sorted(p.rglob("*")) if p.is_dir() else []
+            for f in candidates:
+                if f.is_file() and f.suffix.lower() in {".txt",".md",".jsonl",".csv"} and not is_legacy_dialogue_source(f):
+                    files.append(f)
+        return files
+
+    def _load_new_documents(self,paths,tokenizer):
+        """Load only files whose content changed since the last ingest."""
+        candidates=self._corpus_files(paths)
+        fresh=[f for f in candidates if self.replay.file_changed(f)]
+        corpus=Corpus.load(fresh,tokenizer) if fresh else Corpus(Path("data/knowledge"))
+        return corpus,fresh
+
     def genesis(self,corpus_paths):
         print("[genesis] carregando corpus inicial...",flush=True)
-        tokenizer=Tokenizer(); corpus=Corpus.load(corpus_paths,tokenizer); docs=[d.text for d in corpus.documents]; print(f"[genesis] {len(corpus)} documentos; construindo vocabulário...",flush=True); tokenizer.grow(docs,100000); tokenizer.grow_characters(docs); tokenizer.grow_ngrams(docs,1000)
-        architecture={**self.architecture,"vocab_size":len(tokenizer.vocab)}; model=OrganismModel(**architecture); genome=Genome(self._new_id(),None,0,architecture,tokenizer.revision,[str(x) for x in corpus_paths]); self.store.save_generation(model,genome,tokenizer,extra={"stage":"genesis"}); self.replay.add(corpus,"genesis"); self._set_current(genome.organism_id); print(f"[genesis] id={genome.organism_id} params={model.parameter_count()} vocab={len(tokenizer.vocab)}",flush=True); return model,genome,tokenizer
+        tokenizer=Tokenizer(); corpus,loaded=self._load_new_documents(corpus_paths,tokenizer); docs=[d.text for d in corpus.documents]; print(f"[genesis] {len(corpus)} documentos; construindo vocabulário...",flush=True); tokenizer.grow(docs,100000); tokenizer.grow_characters(docs); tokenizer.grow_ngrams(docs,1000)
+        architecture={**self.architecture,"vocab_size":len(tokenizer.vocab)}; model=OrganismModel(**architecture); genome=Genome(self._new_id(),None,0,architecture,tokenizer.revision,[str(x) for x in corpus_paths]); self.store.save_generation(model,genome,tokenizer,extra={"stage":"genesis"}); self.replay.add(corpus,"genesis",tokenizer); self.replay.mark_files(loaded); self._set_current(genome.organism_id); print(f"[genesis] id={genome.organism_id} params={model.parameter_count()} vocab={len(tokenizer.vocab)}",flush=True); return model,genome,tokenizer
     def _new_id(self): import uuid; return uuid.uuid4().hex[:12]
     def _set_current(self,organism_id:str): self.state_path.write_text(json.dumps({"current":organism_id}),encoding="utf-8")
     def current_id(self)->str|None:
         if not self.state_path.exists(): return None
         return json.loads(self.state_path.read_text(encoding="utf-8")).get("current")
     @staticmethod
-    def _is_holdout(document):
-        return int(document.digest[:2],16)%10==0
-
-    def _replay_split(self):
-        """Use a stable document-level validation split over the complete archive."""
-        documents=self.replay.documents()
-        training=[document for document in documents if not self._is_holdout(document)]
-        validation=[document for document in documents if self._is_holdout(document)]
-        if len(documents)>=2 and not validation:
-            validation=[min(documents,key=lambda document:document.digest)]
-            validation_ids={document.content_digest for document in validation}
-            training=[document for document in documents if document.content_digest not in validation_ids]
-        elif len(documents)>=2 and not training:
-            validation=sorted(validation,key=lambda document:document.digest)
-            training=validation[1:]
-            validation=validation[:1]
-        return training,validation
-
-    @staticmethod
     def _corpus(documents,root):
         corpus=Corpus(Path(root)); corpus.documents=list(documents)
         return corpus
 
-    def _sample_rehearsal(self,new_documents=(),limit=None):
-        training_documents,validation_documents=self._replay_split()
-        validation_digests={document.content_digest for document in validation_documents}
-        new_digests={document.content_digest for document in new_documents if document.content_digest not in validation_digests}
+    def _validation_documents(self,val_entries,tokenizer):
+        """Deterministic per-domain subset of the validation archive."""
+        by_domain={}
+        for entry in sorted(val_entries,key=lambda e:str(e.get("content_digest",""))):
+            by_domain.setdefault(str(entry.get("domain","geral")),[]).append(entry)
+        chosen=[entry for domain in sorted(by_domain) for entry in by_domain[domain][:self.eval_docs_per_domain]]
+        return self.replay.materialize(chosen,tokenizer)
+
+    def _sample_rehearsal(self,new_documents=(),limit=None,tokenizer=None):
+        train_entries,val_entries=self.replay.partition()
+        val_digests={entry_content_digest(entry) for entry in val_entries}
+        new_digests={document.content_digest for document in new_documents if document.content_digest not in val_digests}
         limit=self.replay_sample_size if limit is None else max(1,int(limit))
         if limit is None:
-            limit=max(1,len(training_documents))
-        selected=self.replay.sample_stratified(
+            limit=max(1,len(train_entries))
+        selected_entries=self.replay.sample_entries(
             limit=limit,
             quotas={"dialogo":min(100,limit//8),"programacao":min(100,limit//8),"infra_redes":min(100,limit//8)},
-            exclude_digests=validation_digests,
+            exclude_digests=val_digests,
             include_digests=new_digests,
         )
+        selected=self.replay.materialize(selected_entries,tokenizer)
+        validation_documents=self._validation_documents(val_entries,tokenizer)
         selected_ids={document.content_digest for document in selected}
         domain_counts={}
         for document in selected:
             domain_counts[document.domain]=domain_counts.get(document.domain,0)+1
         stats={
             "archive_documents":len(self.replay),
-            "training_documents_available":len(training_documents),
+            "training_documents_available":len(train_entries),
             "validation_documents":len(validation_documents),
+            "validation_archive_documents":len(val_entries),
             "replay_documents_selected":len(selected),
             "new_documents_selected":len(selected_ids & new_digests),
             "replay_domain_counts":domain_counts,
-            "replay_coverage":len(selected)/max(len(training_documents),1),
+            "replay_coverage":len(selected)/max(len(train_entries),1),
         }
         return selected,validation_documents,stats
 
@@ -176,14 +185,15 @@ class Lifecycle:
             else:
                 paths.extend(fed)
         paths=list(dict.fromkeys(str(Path(path)) for path in paths))
-        new_corpus=Corpus.load(paths,parent_tokenizer)
-        known={e.get("content_digest") or hashlib.sha256(e.get("text","").encode()).hexdigest() for e in self.replay.entries}
+        new_corpus,loaded_files=self._load_new_documents(paths,parent_tokenizer)
+        known={entry_content_digest(entry) for entry in self.replay.entries}
         new_docs=[d for d in new_corpus.documents if d.content_digest not in known]
-        self.replay.add(new_corpus,"cycle")
-        train_docs,eval_docs,replay_metrics=self._sample_rehearsal(new_docs)
+        doc_texts=[d.text for d in new_docs]; added=parent_tokenizer.grow(doc_texts,max_new_vocab); added+=parent_tokenizer.grow_characters(doc_texts); added+=parent_tokenizer.grow_ngrams(doc_texts,max_new_ngrams)
+        self.replay.add(new_corpus,"cycle",parent_tokenizer)
+        if loaded_files: self.replay.mark_files(loaded_files)
+        train_docs,eval_docs,replay_metrics=self._sample_rehearsal(new_docs,tokenizer=parent_tokenizer)
         train_corpus=self._corpus(train_docs,self.root/"knowledge")
         eval_corpus=self._corpus(eval_docs,self.root/"evaluation")
-        doc_texts=[d.text for d in new_docs]; added=parent_tokenizer.grow(doc_texts,max_new_vocab); added+=parent_tokenizer.grow_characters(doc_texts); added+=parent_tokenizer.grow_ngrams(doc_texts,max_new_ngrams)
         print(f"[cycle] replay={len(train_docs)} docs ({len(eval_docs)} validacao, {len(new_docs)} novos) | +{added} tokens | vocab={len(parent_tokenizer.vocab)}",flush=True)
         architecture=dict(parent_genome.architecture); architecture["vocab_size"]=len(parent_tokenizer.vocab)
         if added:
@@ -210,7 +220,7 @@ class Lifecycle:
             data=SequenceDataset(stage_items,model.config.max_seq_len); history=[]
             weight=getattr(stage,"weight",1.0)
             for _ in range(max(1,int(steps//20*weight))):
-                history.append(trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=None))
+                history.append(trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=self.epoch_max_batches))
             trained_domains.update(stage.domains)
             domain_metrics[stage.name]={"train_loss":sum(history)/len(history),"sequences":len(stage_items)}
             if stage.name=="dialogue":
@@ -230,7 +240,7 @@ class Lifecycle:
             domain_items=sequences(domain_corpus,parent_tokenizer,model.config.max_seq_len,cache=encoded_cache)
             if not domain_items: continue
             data=SequenceDataset(domain_items,model.config.max_seq_len)
-            history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=None) for _ in range(max(1,steps//20))]
+            history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=self.epoch_max_batches) for _ in range(max(1,steps//20))]
             domain_metrics[f"archive:{domain}"]={"train_loss":sum(history)/len(history),"sequences":len(domain_items),"documents":len(domain_docs)}
         grounded=GroundedKnowledge(Path(__file__).resolve().parents[2]); pair_train,pair_eval=grounded.split_semantic_pairs()
         if len(pair_train)>=2 and len(pair_eval)>=2:
@@ -246,11 +256,11 @@ class Lifecycle:
         metrics={"stage":"cycle","train_loss":sum(stage_losses)/max(len(stage_losses),1),"eval_loss":eval_loss,"eval_by_domain":domain_eval,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"input_documents":len(new_corpus),"corpus_documents":len(self.replay),"new_documents":len(new_docs),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation,**replay_metrics}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"cycle","metrics":metrics},training_step=trainer.step); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); return model,genome,metrics
     def mature(self,parent_id,steps=50):
         model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device)
-        replay_docs,validation_docs,replay_metrics=self._sample_rehearsal()
+        replay_docs,validation_docs,replay_metrics=self._sample_rehearsal(tokenizer=tokenizer)
         corpus=self._corpus(replay_docs,self.root/"replay-train")
         data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len)
         trainer=Trainer(model); self._restore_training(trainer,training,model,model)
-        history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=None) for _ in range(max(1,steps//20))]
+        history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=self.epoch_max_batches) for _ in range(max(1,steps//20))]
         child=Genome(self._new_id(),genome.organism_id,genome.generation,dict(genome.architecture),tokenizer.revision,genome.datasets.copy(),genome.mutations.copy())
         metrics={"stage":"mature","maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":child.generation,"round":child.generation,**replay_metrics}
         grounded=GroundedKnowledge(Path(__file__).resolve().parents[2]); pair_train,pair_eval=grounded.split_semantic_pairs()
@@ -269,6 +279,93 @@ class Lifecycle:
         if current is None: raise RuntimeError("Nenhum organismo atual. Execute genesis primeiro.")
         return self._grow_from(current,mutation)
 
+    @staticmethod
+    def _graft_same_shape(grown,parent):
+        old_state=parent.state_dict()
+        with torch.no_grad():
+            for name,param in grown.named_parameters():
+                old=old_state.get(name)
+                if old is not None and old.shape==param.shape:
+                    param.copy_(old)
+
+    @staticmethod
+    def _graft_ffn_sequence(new_seq,old_seq):
+        """Widen an MLP by appending hidden units whose output weights start at zero."""
+        with torch.no_grad():
+            old_ff=old_seq[0].weight.shape[0]
+            new_seq[0].weight[:old_ff].copy_(old_seq[0].weight)
+            new_seq[0].bias[:old_ff].copy_(old_seq[0].bias)
+            new_seq[2].weight[:,:old_ff].copy_(old_seq[2].weight)
+            new_seq[2].weight[:,old_ff:].zero_()
+            new_seq[2].bias.copy_(old_seq[2].bias)
+
+    def _graft_ffn(self,grown,parent):
+        for new_block,old_block in zip(grown.blocks,parent.blocks):
+            if hasattr(new_block.mlp,"experts"):
+                pairs=list(zip(new_block.mlp.experts,old_block.mlp.experts))
+            else:
+                pairs=[(new_block.mlp,old_block.mlp)]
+            for new_seq,old_seq in pairs:
+                self._graft_ffn_sequence(new_seq,old_seq)
+
+    def _graft_experts(self,grown,parent,added,router_margin,noise_scale):
+        old_experts=parent.config.num_experts
+        for layer_index in grown.config.moe_layers:
+            new_mlp=grown.blocks[layer_index].mlp; old_mlp=parent.blocks[layer_index].mlp
+            with torch.no_grad():
+                w=new_mlp.router.weight; ow=old_mlp.router.weight
+                w[:old_experts].copy_(ow)
+                for j in range(added):
+                    e=old_experts+j; src=j%old_experts
+                    w[e].copy_(ow[src]-router_margin)
+                    new_mlp.experts[e].load_state_dict(old_mlp.experts[src].state_dict())
+                    if noise_scale>0:
+                        for param in new_mlp.experts[e].parameters():
+                            param.add_(torch.randn_like(param)*param.std().clamp_min(1e-8)*noise_scale)
+
+    def _graft_dmodel(self,grown,parent,repeat):
+        """Net2Net-style channel duplication preserving the residual function.
+
+        Stream convention: each old channel j is replicated k times. Consumers
+        split incoming weights by k across copies; producers tile outgoing rows;
+        qkv/proj are handled per attention head so scores stay identical.
+        """
+        k=repeat; d_old=parent.config.d_model; d_new=grown.config.d_model
+        old_state=parent.state_dict()
+        with torch.no_grad():
+            for name,param in grown.named_parameters():
+                old=old_state.get(name)
+                if old is None:
+                    continue
+                if name in ("embed.weight","pos.weight"):
+                    param.view(param.shape[0],k,d_old).copy_(old.unsqueeze(1))
+                elif name.endswith("attn.qkv.weight"):
+                    param.view(3,k,d_old,k,d_old).copy_(old.view(3,1,d_old,1,d_old)/k)
+                elif name.endswith("attn.proj.weight"):
+                    param.view(k,d_old,k,d_old).copy_(old.view(1,d_old,1,d_old)/k)
+                elif param.ndim==2 and old.shape[1]==d_old and param.shape[1]==d_new:
+                    param.view(param.shape[0],k,d_old).copy_(old.unsqueeze(1)/k)
+                elif param.ndim==2 and old.shape[0]==d_old and param.shape[0]==d_new:
+                    param.view(k,d_old,param.shape[1]).copy_(old.unsqueeze(0))
+                elif param.ndim==1 and old.shape[0]==d_old and param.shape[0]==d_new and not name.endswith(".0.bias"):
+                    param.view(k,d_old).copy_(old)
+                elif old.shape==param.shape:
+                    param.copy_(old)
+
+    def _growth_prefixes(self,mode,grown,parent,previous_layers,arch):
+        if mode in {"layers","moe"}:
+            return tuple(f"blocks.{index}." for index in range(previous_layers,arch["n_layers"]))
+        if mode=="experts":
+            prefixes=[]; e_old=parent.config.num_experts; e_new=grown.config.num_experts
+            for index in arch.get("moe_layers",[]):
+                prefixes.append(f"blocks.{index}.mlp.router.weight")
+                for e in range(e_old,e_new):
+                    prefixes.append(f"blocks.{index}.mlp.experts.{e}.")
+            return tuple(prefixes)
+        if mode=="ffn":
+            return tuple(f"blocks.{index}.mlp." for index in range(arch["n_layers"]))
+        return None
+
     def _growth_probe_error(self,parent,grown,tokenizer,documents):
         if not documents:
             return float("inf")
@@ -286,42 +383,86 @@ class Lifecycle:
         model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device)
         mutation=mutation or {"mode":"moe","delta":1}
         mode=mutation.get("mode","moe")
-        if mode not in {"layers","moe"}:
-            raise ValueError("Crescimento validado aceita mode='layers' ou 'moe'; largura e cabeças ainda não preservam a função.")
-        delta=int(mutation.get("delta",1))
-        if delta<1:
-            raise ValueError("O crescimento precisa adicionar pelo menos uma camada.")
-
-        arch=dict(genome.architecture)
+        if mode not in {"layers","moe","experts","ffn","dmodel"}:
+            raise ValueError("Modos de crescimento: 'layers', 'moe', 'experts', 'ffn', 'dmodel'.")
+        arch=dict(genome.architecture); arch["vocab_size"]=len(tokenizer.vocab)
         previous_layers=arch.get("n_layers",1)
-        layer_limit=max(previous_layers,int(mutation.get("max_layers",self.max_layers)))
-        arch["n_layers"]=min(previous_layers+delta,layer_limit)
-        arch["vocab_size"]=len(tokenizer.vocab)
-        if mode=="moe":
-            moe_layers=list(arch.get("moe_layers",[]))
-            if previous_layers not in moe_layers:
-                moe_layers.append(previous_layers)
-            experts=int(mutation.get("num_experts",arch.get("num_experts",4)))
-            if arch.get("moe_layers") and experts!=int(arch.get("num_experts",experts)):
-                raise ValueError("O número de experts precisa permanecer igual nas camadas MoE existentes.")
-            arch["moe_layers"]=moe_layers
-            arch["num_experts"]=experts
-            arch["moe_top_k"]=int(mutation.get("moe_top_k",arch.get("moe_top_k",min(2,experts))))
-            arch["moe_aux_loss_weight"]=float(mutation.get("moe_aux_loss_weight",arch.get("moe_aux_loss_weight",0.01)))
-        if arch["n_layers"]==previous_layers:
-            self.last_growth_result={"accepted":False,"reason":"limite_de_camadas","parent_id":parent_id}
+        details={}; rejected=None
+        if mode in {"layers","moe"}:
+            delta=int(mutation.get("delta",1))
+            if delta<1:
+                raise ValueError("O crescimento precisa adicionar pelo menos uma camada.")
+            layer_limit=max(previous_layers,int(mutation.get("max_layers",self.max_layers)))
+            arch["n_layers"]=min(previous_layers+delta,layer_limit)
+            if mode=="moe":
+                moe_layers=list(arch.get("moe_layers",[]))
+                if previous_layers not in moe_layers:
+                    moe_layers.append(previous_layers)
+                experts=int(mutation.get("num_experts",arch.get("num_experts",4)))
+                if arch.get("moe_layers") and experts!=int(arch.get("num_experts",experts)):
+                    raise ValueError("O número de experts precisa permanecer igual nas camadas MoE existentes.")
+                arch["moe_layers"]=moe_layers
+                arch["num_experts"]=experts
+                arch["moe_top_k"]=int(mutation.get("moe_top_k",arch.get("moe_top_k",min(2,experts))))
+                arch["moe_aux_loss_weight"]=float(mutation.get("moe_aux_loss_weight",arch.get("moe_aux_loss_weight",0.01)))
+            if arch["n_layers"]==previous_layers:
+                rejected={"accepted":False,"reason":"limite_de_camadas","parent_id":parent_id}
+        elif mode=="experts":
+            if not arch.get("moe_layers"):
+                raise ValueError("mode='experts' exige camadas MoE existentes; use mode='moe' antes.")
+            delta=int(mutation.get("delta",1))
+            if delta<1:
+                raise ValueError("O crescimento precisa adicionar pelo menos um expert.")
+            old_e=int(arch.get("num_experts",4)); new_e=min(old_e+delta,int(mutation.get("max_experts",16)))
+            if new_e==old_e:
+                rejected={"accepted":False,"reason":"limite_de_experts","parent_id":parent_id}
+            arch["num_experts"]=new_e
+            arch["moe_top_k"]=min(int(arch.get("moe_top_k",2)),new_e)
+            details={"experts_before":old_e,"experts_after":new_e}
+        elif mode=="ffn":
+            old_ff=int(arch.get("d_ff",256)); delta=int(mutation.get("delta",max(1,old_ff//2)))
+            if delta<1:
+                raise ValueError("O crescimento precisa adicionar pelo menos uma unidade oculta.")
+            new_ff=min(old_ff+delta,self.max_d_ff)
+            if new_ff==old_ff:
+                rejected={"accepted":False,"reason":"limite_de_d_ff","parent_id":parent_id}
+            arch["d_ff"]=new_ff
+            details={"d_ff_before":old_ff,"d_ff_after":new_ff}
+        elif mode=="dmodel":
+            repeat=int(mutation.get("repeat",2)); d_old=int(arch.get("d_model",64)); n_old=int(arch.get("n_heads",4))
+            repeat=min(repeat,max(1,self.max_d_model//d_old))
+            if repeat<2:
+                rejected={"accepted":False,"reason":"limite_de_d_model","parent_id":parent_id}
+            arch["d_model"]=d_old*repeat; arch["n_heads"]=n_old*repeat; arch["head_tied"]=False
+            details={"d_model_before":d_old,"d_model_after":arch["d_model"],"n_heads_before":n_old,"n_heads_after":arch["n_heads"],"repeat":repeat}
+        if rejected is not None:
+            self.last_growth_result=rejected
             return model,genome,tokenizer
 
         grown=OrganismModel(**arch).to(self.device)
-        old_state=model.state_dict(); new_state=grown.state_dict()
-        for key in new_state:
-            if key in old_state and new_state[key].shape==old_state[key].shape:
-                new_state[key].copy_(old_state[key])
-        grown.load_state_dict(new_state)
-        for layer_index in range(previous_layers,arch["n_layers"]):
-            OrganismModel.initialize_identity_block(grown.blocks[layer_index])
+        if mode in {"layers","moe"}:
+            old_state=model.state_dict(); new_state=grown.state_dict()
+            for key in new_state:
+                if key in old_state and new_state[key].shape==old_state[key].shape:
+                    new_state[key].copy_(old_state[key])
+            grown.load_state_dict(new_state)
+            for layer_index in range(previous_layers,arch["n_layers"]):
+                OrganismModel.initialize_identity_block(grown.blocks[layer_index])
+        elif mode=="experts":
+            self._graft_same_shape(grown,model)
+            self._graft_experts(grown,model,arch["num_experts"]-model.config.num_experts,float(mutation.get("router_margin",1.0)),float(mutation.get("noise",0.1)))
+        elif mode=="ffn":
+            self._graft_same_shape(grown,model)
+            self._graft_ffn(grown,model)
+        elif mode=="dmodel":
+            self._graft_dmodel(grown,model,int(details["repeat"]))
+            noise=float(mutation.get("noise",0.02))
+            if noise>0:
+                with torch.no_grad():
+                    for param in grown.parameters():
+                        param.add_(torch.randn_like(param)*param.std().clamp_min(1e-8)*noise)
 
-        train_docs,validation_docs,replay_metrics=self._sample_rehearsal()
+        train_docs,validation_docs,replay_metrics=self._sample_rehearsal(tokenizer=tokenizer)
         preservation_error=self._growth_probe_error(model,grown,tokenizer,train_docs or validation_docs)
         before=self._evaluate_domains(model,tokenizer,validation_docs)
         training_corpus=self._corpus(train_docs,self.root/"growth-replay")
@@ -329,27 +470,36 @@ class Lifecycle:
         trainer=Trainer(grown,device=self.device)
         self._restore_training(trainer,training,model,grown)
 
-        if train_items:
-            prefixes=tuple(f"blocks.{index}." for index in range(previous_layers,arch["n_layers"]))
-            distill_batches=mutation.get("distill_batches",self.growth_distill_batches)
-            if distill_batches is not None:
-                distill_batches=int(distill_batches)
-            distillation=trainer.train_distillation(
-                model,
-                SequenceDataset(train_items,grown.config.max_seq_len),
-                prefixes,
-                teacher_vocab_size=model.config.vocab_size,
-                max_batches=distill_batches,
-            )
-        else:
-            distillation={"loss":0.0,"token_loss":0.0,"distill_loss":0.0,"batches":0}
+        boosted_mlps=[]
+        if mode=="experts" and train_items:
+            boost=(arch["num_experts"]-model.config.num_experts,float(mutation.get("boost",3.0)))
+            for index in arch.get("moe_layers",[]):
+                grown.blocks[index].mlp.logit_boost=boost; boosted_mlps.append(grown.blocks[index].mlp)
+        try:
+            if train_items:
+                prefixes=self._growth_prefixes(mode,grown,model,previous_layers,arch)
+                distill_batches=mutation.get("distill_batches",self.growth_distill_batches)
+                if distill_batches is not None:
+                    distill_batches=int(distill_batches)
+                distillation=trainer.train_distillation(
+                    model,
+                    SequenceDataset(train_items,grown.config.max_seq_len),
+                    prefixes,
+                    teacher_vocab_size=model.config.vocab_size,
+                    max_batches=distill_batches,
+                )
+            else:
+                distillation={"loss":0.0,"token_loss":0.0,"distill_loss":0.0,"batches":0}
+        finally:
+            for mlp in boosted_mlps:
+                mlp.logit_boost=None
 
         after,expert_routing=self._evaluate_domains(grown,tokenizer,validation_docs,capture_routing=True)
         accepted,quality=self._growth_quality(before,after)
         if not validation_docs:
             accepted=False
             quality="sem_documentos_de_validacao"
-        if preservation_error>1e-5:
+        if mode in {"layers","moe","ffn"} and preservation_error>1e-5:
             accepted=False
             quality={"identity_error":preservation_error,"quality_gate":quality}
         if not train_items:
@@ -373,6 +523,7 @@ class Lifecycle:
             "validation_after":after,
             "expert_routing":expert_routing,
             "distillation":distillation,
+            **details,
             **replay_metrics,
         }
         child.metrics.setdefault("history",[]).append(result)
@@ -384,20 +535,24 @@ class Lifecycle:
         self.last_growth_result=result
         if accepted:
             self._set_current(child.organism_id)
-            print(f"[grow] aceito: {previous_layers}->{arch['n_layers']} camadas; replay={len(train_docs)}; erro_identidade={preservation_error:.2e}",flush=True)
+            print(f"[grow] aceito: mode={mode} {details}; replay={len(train_docs)}; erro_identidade={preservation_error:.2e}",flush=True)
             return grown,child,tokenizer
         print(f"[grow] rejeitado; checkpoint atual preservado ({quality})",flush=True)
         return model,genome,tokenizer
-    def evolve_cycles(self,data_paths,cycles=3,steps=100,grow_every=1):
+    @staticmethod
+    def _growth_mutation(mode="moe",delta=1,repeat=2,boost=3.0):
+        return {"mode":mode,"delta":delta,"repeat":repeat,"boost":boost}
+
+    def evolve_cycles(self,data_paths,cycles=3,steps=100,grow_every=1,grow_mode="moe",grow_delta=1,grow_repeat=2,grow_boost=3.0):
         model,genome,tokenizer=self.genesis(data_paths); results=[{"id":genome.organism_id,"generation":0,"parameters":model.parameter_count()}]
         for i in range(cycles):
             model,genome,metrics=self.cycle(genome.organism_id,data_paths,steps=steps)
             results.append({"id":genome.organism_id,"generation":genome.generation,"parameters":metrics["parameters"],"eval_loss":metrics["eval_loss"]})
             if grow_every and (i+1)%grow_every==0 and i+1<cycles:
-                model,genome,tokenizer=self.grow_current({"mode":"moe","delta":1})
+                model,genome,tokenizer=self.grow_current(self._growth_mutation(grow_mode,grow_delta,grow_repeat,grow_boost))
                 results.append({"stage":"growth",**self.last_growth_result,"id":genome.organism_id,"generation":genome.generation,"parameters":model.parameter_count()})
         return results
-    def continuous(self,data_paths,steps=100,grow_every=1,max_cycles=None):
+    def continuous(self,data_paths,steps=100,grow_every=1,max_cycles=None,grow_mode="moe",grow_delta=1,grow_repeat=2,grow_boost=3.0):
         current=self.current_id()
         if current is None:
             model,genome,tokenizer=self.genesis(data_paths); current=genome.organism_id
@@ -407,12 +562,12 @@ class Lifecycle:
             results.append({"id":current,"generation":genome.generation,"parameters":metrics["parameters"],"eval_loss":metrics["eval_loss"]})
             if max_cycles is None and len(results)>300: del results[:-300]
             if grow_every and ((i+1)%grow_every==0):
-                model,genome,tokenizer=self.grow_current({"mode":"moe","delta":1}); current=genome.organism_id
+                model,genome,tokenizer=self.grow_current(self._growth_mutation(grow_mode,grow_delta,grow_repeat,grow_boost)); current=genome.organism_id
                 results.append({"stage":"growth",**self.last_growth_result,"id":current,"generation":genome.generation,"parameters":model.parameter_count()})
                 if max_cycles is None and len(results)>300: del results[:-300]
             i+=1
         return results
-    def develop(self,data_paths,steps=100,mature_steps=50,grow_every=3,max_cycles=None,max_new_vocab=256,max_new_ngrams=64,stop_file=None):
+    def develop(self,data_paths,steps=100,mature_steps=50,grow_every=3,max_cycles=None,max_new_vocab=256,max_new_ngrams=64,stop_file=None,grow_mode="moe",grow_delta=1,grow_repeat=2,grow_boost=3.0):
         current=self.current_id()
         if current is None:
             model,genome,tokenizer=self.genesis(data_paths); current=genome.organism_id
@@ -427,7 +582,7 @@ class Lifecycle:
             results.append({"stage":"mature","id":current,"generation":genome.generation,"parameters":metrics["parameters"],"maturation_loss":metrics["maturation_loss"]})
             if max_cycles is None and len(results)>300: del results[:-300]
             if grow_every and ((i+1)%grow_every==0):
-                model,genome,tokenizer=self.grow_current({"mode":"moe","delta":1}); current=genome.organism_id
+                model,genome,tokenizer=self.grow_current(self._growth_mutation(grow_mode,grow_delta,grow_repeat,grow_boost)); current=genome.organism_id
                 growth=self.last_growth_result
                 print(f"[grow] accepted={growth.get('accepted',False)} layers={model.config.n_layers} params={model.parameter_count()} gen={genome.generation}",flush=True)
                 results.append({"stage":"growth",**growth,"id":current,"generation":genome.generation,"parameters":model.parameter_count()})

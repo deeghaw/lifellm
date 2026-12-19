@@ -26,7 +26,7 @@ def is_legacy_dialogue_source(path: Path | str) -> bool:
 
 @dataclass(frozen=True)
 class Document:
-    text: str; source: str; domain: str="geral"; split: str="train"
+    text: str; source: str; domain: str="geral"; split: str="train"; ids: list[int] | None=None
     @property
     def digest(self)->str: return hashlib.sha256((self.source+"\0"+self.text).encode()).hexdigest()
     @property
