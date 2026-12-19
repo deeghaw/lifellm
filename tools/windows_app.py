@@ -164,7 +164,7 @@ class OrganismApp(tk.Tk):
         self._field(params, "Passos de maturação", "mature", "50", 2, 0)
         self._field(params, "Crescer a cada ciclos (0 = desligado)", "grow", "3", 2, 2)
         self._field(params, "Máximo de camadas", "max_layers", "64", 3, 0)
-        self._field(params, "Largura máxima do modelo", "max_width", "512", 3, 2)
+        ttk.Label(params, text="O crescimento validado adiciona camadas MoE e testa regressões.", style="Panel.TLabel").grid(row=3, column=2, sticky="w", padx=8)
         self._field(params, "Novas palavras por ciclo", "new_vocab", "256", 4, 0)
         self._field(params, "Novos subtermos por ciclo", "new_ngrams", "64", 4, 2)
         self._field(params, "Pasta de checkpoints", "out", str(ROOT / "runs" / "organism"), 5, 0, width=46)
@@ -386,11 +386,8 @@ class OrganismApp(tk.Tk):
                "--mature-steps", str(self._number("mature", "Passos de maturação")),
                "--grow-every", str(self._number("grow", "Crescimento")),
                "--max-layers", str(self._number("max_layers", "Máximo de camadas", 1)),
-               "--max-d-model", str(self._number("max_width", "Largura máxima", 16)),
                "--max-new-vocab", str(self._number("new_vocab", "Novas palavras")),
                "--max-new-ngrams", str(self._number("new_ngrams", "Novos subtermos"))]
-        if self._number("max_width", "Largura máxima", 16) % 4:
-            raise ValueError("Largura máxima precisa ser divisível por 4 (número de cabeças do modelo).")
         if cycles is not None:
             cmd.extend(["--cycles", str(cycles)])
         if self.stop_path.exists():

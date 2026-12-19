@@ -75,17 +75,15 @@ Parâmetros úteis:
 | `--hf-dataset` / `--hf-per-cycle` | datasets HF e itens por ciclo por fonte | — / 20 |
 | `--out` | diretório de checkpoints, replay e estado | `runs/organism` |
 
-## Mudanças no fluxo de crescimento e treino
+## Crescimento incremental e preservação do aprendizado
 
-As métricas fornecidas mostram melhoria geral na avaliação, com oscilações entre ciclos. Ao mesmo tempo, o vocabulário crescia aproximadamente 2.500 tokens por ciclo e o corpus de replay recebia repetidamente os mesmos documentos. Agora:
+O fluxo de `develop` mantém versões imutáveis ligadas por parentesco. O replay deduplica conteúdo e não tem limite de entradas por padrão. Cada ciclo percorre todos os documentos de treino arquivados; a partição estável de validação fica fora do gradiente. Não há teto de 2.000 documentos nem corte de batches no treino ou na destilação de crescimento. Os relatórios registram cobertura e quantos documentos antigos e novos entraram no treino. É possível configurar um limite de replay explicitamente ao instanciar `Lifecycle`, mas o CLI usa o arquivo completo. O tempo de cada ciclo cresce com o tamanho do acervo.
 
-- o replay é retomado entre sessões, deduplica conteúdo idêntico mesmo vindo de arquivos diferentes e mantém até 20 mil entradas;
-- tokens novos são extraídos dos documentos recém-chegados, com limites configuráveis, reduzindo a expansão de parâmetros e o trabalho de contagem;
-- estados do otimizador são migrados ao expandir vocabulário ou arquitetura, preservando o treino anterior;
-- sequências já codificadas são compartilhadas entre etapas, o DataLoader usa memória pinada na GPU e minibatches menores que o batch completo também treinam;
-- BF16 é usado quando suportado; outros dispositivos CUDA usam FP16 com scaler.
+O crescimento automático é progressivo: adiciona uma camada residual MoE com quatro experts e roteamento top-2. As camadas antigas são copiadas, e a nova começa como identidade para preservar a função do modelo. Uma perda auxiliar balanceia o uso dos experts. O treino de crescimento atualiza apenas a camada nova usando todos os exemplos do replay de treino e destilação do checkpoint pai, sem teto de batches por padrão. O novo checkpoint só vira o atual quando a perda de validação por domínio não piora além da tolerância configurada. Candidatos rejeitados continuam salvos para auditoria; o checkpoint pai permanece ativo.
 
-As perdas por domínio continuam sendo indicadores distintos: a perda de literatura e a de conhecimento não devem ser inferidas da média global. Acompanhe a avaliação e cada etapa no log antes de aumentar a frequência de crescimento ou a quantidade de conteúdo por ciclo.
+O parâmetro `--grow-every` controla a frequência, mas crescimento só é aceito com dados fixos de validação e exemplos de replay. Isso adapta crescimento progressivo, expansão de camadas, morfismo funcional por identidade e replay para aprendizado contínuo. Não é uma implementação do Progressive Growing of GANs, que foi proposto para GANs e resolução de imagens. Expansão por largura ou quantidade de cabeças está desativada no fluxo validado porque ainda exige uma migração de pesos que preserve a função.
+
+O replay mantém todos os documentos que foram ingeridos, sem limite de entradas por padrão. Cada leitura de corpus ainda tem o teto de 100 mil documentos definido em `Corpus.load`; fontes maiores precisam ser processadas em lotes para que todo o material entre no replay. O arquivo `runs/organism/replay/replay.json` e o uso de memória crescem com o conteúdo; para escala maior, o armazenamento deve migrar para um índice e arquivos particionados. A avaliação mede retenção observável nos domínios testados, não consciência nem propriedades biológicas.
 
 ## Pastas importantes
 

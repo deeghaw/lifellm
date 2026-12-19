@@ -9,7 +9,7 @@ def perplexity(model,data,device="cpu",max_batches=20):
     model.eval(); total=n=0
     for i,(x,y) in enumerate(data):
         if i>=max_batches: break
-        _,loss=model(x.to(device),y.to(device)); total+=float(loss); n+=1
+        _,loss=model(x.to(device),y.to(device),include_auxiliary_loss=False); total+=float(loss); n+=1
     return math.exp(total/max(n,1)) if n else float("inf")
 
 def benchmark(model,tokenizer,device="cpu")->dict:

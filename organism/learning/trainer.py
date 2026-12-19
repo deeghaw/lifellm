@@ -50,7 +50,8 @@ class Trainer:
         except (TypeError,RuntimeError):
             optimizer_args.pop("fused",None); self.optimizer=torch.optim.AdamW(model.parameters(),**optimizer_args)
         self.scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(self.optimizer,T_max=T_max,eta_min=lr*0.01); self.step=0
-        if self.use_amp and os.environ.get("ORGANISM_COMPILE","0")=="1":
+        has_moe=bool(getattr(model.config,"moe_layers",()))
+        if self.use_amp and not has_moe and os.environ.get("ORGANISM_COMPILE","0")=="1":
             try: self.model=torch.compile(model)
             except Exception: self.model=model
         else: self.model=model
@@ -83,6 +84,103 @@ class Trainer:
                 self.optimizer.zero_grad(set_to_none=True); self.scheduler.step(); self.step+=1
             total+=float(loss.detach())*accumulation; count+=1
         return total/max(count,1)
+
+    def train_distillation(
+        self,
+        teacher,
+        data: SequenceDataset,
+        trainable_prefixes: tuple[str, ...],
+        teacher_vocab_size: int,
+        max_batches: int | None = None,
+        temperature: float = 2.0,
+        distill_weight: float = 0.7,
+    ) -> dict[str, float | int]:
+        """Fit newly added modules while matching the parent model on replay."""
+        student = getattr(self.model, "_orig_mod", self.model)
+        teacher = getattr(teacher, "_orig_mod", teacher).to(self.device)
+        teacher.eval()
+        teacher_grad_flags = [parameter.requires_grad for parameter in teacher.parameters()]
+        for parameter in teacher.parameters():
+            parameter.requires_grad_(False)
+
+        trainable = []
+        student_parameters = list(student.parameters())
+        student_grad_flags = [parameter.requires_grad for parameter in student_parameters]
+        for name, parameter in student.named_parameters():
+            should_train = any(name.startswith(prefix) for prefix in trainable_prefixes)
+            parameter.requires_grad_(should_train)
+            if should_train:
+                trainable.append(parameter)
+        if not trainable or not len(data):
+            for parameter, requires_grad in zip(student_parameters, student_grad_flags):
+                parameter.requires_grad_(requires_grad)
+            for parameter, requires_grad in zip(teacher.parameters(), teacher_grad_flags):
+                parameter.requires_grad_(requires_grad)
+            return {"loss": 0.0, "token_loss": 0.0, "distill_loss": 0.0, "batches": 0}
+
+        loader = DataLoader(
+            data,
+            batch_size=self.batch_size,
+            shuffle=True,
+            drop_last=False,
+            num_workers=0,
+            pin_memory=self.device == "cuda",
+            collate_fn=lambda batch: collate(batch, data.max_length),
+        )
+        student.train()
+        total = token_total = distill_total = 0.0
+        updates = 0
+        try:
+            for index, (x, y) in enumerate(loader):
+                if max_batches and index >= max_batches:
+                    break
+                x = x.to(self.device, non_blocking=True)
+                y = y.to(self.device, non_blocking=True)
+                with torch.no_grad(), self._amp():
+                    teacher_logits, _ = teacher(x)
+                    teacher_logits = teacher_logits[..., :teacher_vocab_size].float()
+                with self._amp():
+                    student_logits, token_loss = self.model(x, y)
+                    student_old_logits = student_logits[..., :teacher_vocab_size].float()
+                    teacher_probs = F.softmax(teacher_logits / temperature, dim=-1)
+                    student_log_probs = F.log_softmax(student_old_logits / temperature, dim=-1)
+                    distill_loss = F.kl_div(
+                        student_log_probs,
+                        teacher_probs,
+                        reduction="none",
+                    ).sum(dim=-1).mean() * (temperature ** 2)
+                    loss = (1.0 - distill_weight) * token_loss + distill_weight * distill_loss
+
+                self.optimizer.zero_grad(set_to_none=True)
+                if self.use_scaler:
+                    self.scaler.scale(loss).backward()
+                    self.scaler.unscale_(self.optimizer)
+                    torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                    self.scaler.step(self.optimizer)
+                    self.scaler.update()
+                else:
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                    self.optimizer.step()
+                self.scheduler.step()
+                self.step += 1
+                total += float(loss.detach())
+                token_total += float(token_loss.detach())
+                distill_total += float(distill_loss.detach())
+                updates += 1
+        finally:
+            for parameter, requires_grad in zip(student_parameters, student_grad_flags):
+                parameter.requires_grad_(requires_grad)
+            for parameter, requires_grad in zip(teacher.parameters(), teacher_grad_flags):
+                parameter.requires_grad_(requires_grad)
+
+        return {
+            "loss": total / max(updates, 1),
+            "token_loss": token_total / max(updates, 1),
+            "distill_loss": distill_total / max(updates, 1),
+            "batches": updates,
+        }
+
     @torch.no_grad()
     def evaluate(self,data:SequenceDataset,batch_size=None,max_batches=20):
         batch_size=batch_size or self.batch_size
@@ -90,7 +188,7 @@ class Trainer:
         for i,(x,y) in enumerate(loader):
             if i>=max_batches: break
             x,y=x.to(self.device,non_blocking=True),y.to(self.device,non_blocking=True)
-            with self._amp(): _,loss=self.model(x,y)
+            with self._amp(): _,loss=self.model(x,y,include_auxiliary_loss=False)
             total+=float(loss); count+=1
         return total/max(count,1)
 
