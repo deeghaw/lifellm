@@ -1,4 +1,5 @@
 from __future__ import annotations
+import gc
 import json
 import torch
 from pathlib import Path
@@ -53,9 +54,14 @@ class Lifecycle:
     def genesis(self,corpus_paths):
         print("[genesis] carregando corpus inicial...",flush=True)
         tokenizer=Tokenizer(); corpus,loaded=self._load_new_documents(corpus_paths,tokenizer); docs=[d.text for d in corpus.documents]; print(f"[genesis] {len(corpus)} documentos; construindo vocabulário...",flush=True); tokenizer.grow(docs,100000); tokenizer.grow_characters(docs); tokenizer.grow_ngrams(docs,1000)
-        architecture={**self.architecture,"vocab_size":len(tokenizer.vocab)}; model=OrganismModel(**architecture); genome=Genome(self._new_id(),None,0,architecture,tokenizer.revision,[str(x) for x in corpus_paths]); self.store.save_generation(model,genome,tokenizer,extra={"stage":"genesis"}); self.replay.add(corpus,"genesis",tokenizer); self.replay.mark_files(loaded); self._set_current(genome.organism_id); print(f"[genesis] id={genome.organism_id} params={model.parameter_count()} vocab={len(tokenizer.vocab)}",flush=True); return model,genome,tokenizer
+        architecture={**self.architecture,"vocab_size":len(tokenizer.vocab)}; model=OrganismModel(**architecture); genome=Genome(self._new_id(),None,0,architecture,tokenizer.revision,[str(x) for x in corpus_paths]); self.store.save_generation(model,genome,tokenizer,extra={"stage":"genesis"}); self.replay.add(corpus,"genesis",tokenizer); self.replay.mark_files(loaded); self._set_current(genome.organism_id); print(f"[genesis] id={genome.organism_id} params={model.parameter_count()} vocab={len(tokenizer.vocab)}",flush=True); self._release_memory(); return model,genome,tokenizer
     def _new_id(self): import uuid; return uuid.uuid4().hex[:12]
     def _set_current(self,organism_id:str): self.state_path.write_text(json.dumps({"current":organism_id}),encoding="utf-8")
+    def _release_memory(self):
+        """Drop derived caches between phases; checkpoints and replay stay on disk."""
+        self.replay.release_cache()
+        gc.collect()
+        if self.device=="cuda": torch.cuda.empty_cache()
     def current_id(self)->str|None:
         if not self.state_path.exists(): return None
         return json.loads(self.state_path.read_text(encoding="utf-8")).get("current")
@@ -253,7 +259,7 @@ class Lifecycle:
         domain_eval=self._evaluate_domains(model,parent_tokenizer,eval_docs)
         print(f"[eval] loss={eval_loss:.4f} params={model.parameter_count()}",flush=True)
         stage_losses=[value["train_loss"] for value in domain_metrics.values() if torch.isfinite(torch.tensor(value.get("train_loss",float("inf"))))]
-        metrics={"stage":"cycle","train_loss":sum(stage_losses)/max(len(stage_losses),1),"eval_loss":eval_loss,"eval_by_domain":domain_eval,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"input_documents":len(new_corpus),"corpus_documents":len(self.replay),"new_documents":len(new_docs),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation,**replay_metrics}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"cycle","metrics":metrics},training_step=trainer.step); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); return model,genome,metrics
+        metrics={"stage":"cycle","train_loss":sum(stage_losses)/max(len(stage_losses),1),"eval_loss":eval_loss,"eval_by_domain":domain_eval,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"input_documents":len(new_corpus),"corpus_documents":len(self.replay),"new_documents":len(new_docs),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation,**replay_metrics}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"cycle","metrics":metrics},training_step=trainer.step); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); self._release_memory(); return model,genome,metrics
     def mature(self,parent_id,steps=50):
         model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device)
         replay_docs,validation_docs,replay_metrics=self._sample_rehearsal(tokenizer=tokenizer)
@@ -271,6 +277,7 @@ class Lifecycle:
         child.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,child,tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"mature","metrics":metrics},training_step=trainer.step)
         save_report(self.root/f"report-{child.organism_id}.json",metrics)
         self._set_current(child.organism_id)
+        self._release_memory()
         return model,child,metrics
     def grow(self,parent_id,mutation):
         return self._grow_from(parent_id,mutation)
@@ -536,8 +543,10 @@ class Lifecycle:
         if accepted:
             self._set_current(child.organism_id)
             print(f"[grow] aceito: mode={mode} {details}; replay={len(train_docs)}; erro_identidade={preservation_error:.2e}",flush=True)
+            self._release_memory()
             return grown,child,tokenizer
         print(f"[grow] rejeitado; checkpoint atual preservado ({quality})",flush=True)
+        self._release_memory()
         return model,genome,tokenizer
     @staticmethod
     def _growth_mutation(mode="moe",delta=1,repeat=2,boost=3.0):

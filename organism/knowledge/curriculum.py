@@ -21,8 +21,7 @@ DEFAULT_CURRICULUM = [
     CurriculumStage("semantics", ["semantica", "linguagem"], 0.6, "relações, sinônimos e significado"),
     CurriculumStage("reasoning", ["raciocinio", "matematica", "ciencias"], 0.8, "aritmética contextual, silogismos, analogias e lógica"),
     CurriculumStage("dialogue", ["dialogo"], 2.4, "prática intensiva de conversação em português para programação e redes"),
-    CurriculumStage("literatura", ["livros"], 0.4, "narrativas e leitura geral como repertório complementar"),
-    CurriculumStage("knowledge", ["wikipedia", "aurora", "fineweb", "livros", "ciencias", "semantica"], 0.6, "conhecimento geral como apoio ao foco técnico"),
+    CurriculumStage("knowledge", ["wikipedia", "aurora", "fineweb", "ciencias", "semantica"], 0.6, "conhecimento geral como apoio ao foco técnico"),
 ]
 
 

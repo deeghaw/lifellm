@@ -8,7 +8,7 @@ Os materiais locais em `data/curriculum/programacao/` cobrem fundamentos, Python
 
 O ciclo `develop` busca quatro páginas técnicas por padrão, alternando entre documentação oficial do Python, MDN, NIC.br/IPv6.br e CERT.br. O cursor é salvo em `runs/organism/technical_work/sources.json`; a aquisição mantém o domínio do documento e respeita pausas solicitadas pelo servidor. A interface Windows permite alterar o lote ou desativar essa fonte.
 
-Os temas padrão da Wikipédia também foram trocados por programação, Linux, redes, TCP/IP, IPv6, DNS, roteamento e segurança de redes. A carga de livros e artigos gerais fica menor que a carga das trilhas técnicas.
+Os temas padrão da Wikipédia também foram trocados por programação, Linux, redes, TCP/IP, IPv6, DNS, roteamento e segurança de redes. A carga de artigos gerais fica menor que a carga das trilhas técnicas. A trilha de literatura foi removida do currículo; o forrageador EPUB continua disponível sob demanda (ver "Acervo local de livros").
 
 ## Fontes técnicas
 
@@ -19,18 +19,17 @@ Os temas padrão da Wikipédia também foram trocados por programação, Linux, 
 
 O forrageador só baixa páginas de uma lista fixa dessas fontes. Cada arquivo preserva a URL de origem e tem um arquivo `.metadata.json` com data e hash. A pasta dinâmica `fontes/` fica fora do git; os materiais curriculares escritos e os links de referência permanecem versionados.
 
-O currículo inclui os domínios de linguagem, diálogo, programação, infraestrutura de redes, semântica, raciocínio, matemática, ciências e livros:
+O currículo inclui os domínios de linguagem, diálogo, programação, infraestrutura de redes, semântica, raciocínio, matemática e ciências:
 
 - `linguagem`: frases básicas, vocabulário e gramática simples.
 - `semantica`: conceitos, relações e significado.
 - `matematica`: aritmética e operações básicas.
 - `ciencias`: explicações introdutórias de física, biologia e química.
-- `dialogo`: pares pergunta/resposta em JSONL.
+- `dialogo`: pares pergunta/resposta em JSONL e lições de conversa. `01_dialogo_semantico.md` forma o diálogo dos primeiros ciclos sobre operações de significado — definir por relação, resolver ambiguidade pelo contexto, reformular com sinônimos, comparar sentidos e admitir incerteza — em vez de recitar respostas prontas.
 - `raciocinio`: 12.000 exemplos gerados por `tools/generate_reasoning.py` — aritmética contextual, silogismos, analogias semânticas, sinonímia, negação e ordenação.
 - `semantica/gerado/`: ~20 mil exemplos de `tools/generate_curriculum.py` — sinônimos, antônimos, categorias, analogias, definições e hiperônimos.
 - `matematica/gerado/`: ~30 mil exemplos de `tools/generate_curriculum.py` — operações, tabuada, problemas, frações, porcentagem, sequências e comparação.
 - `dialogo/gerado/`: pares QA conversacionais e técnicos, no formato usado pela aba Chat.
-- `livros`: capítulos extraídos dos 578 e-books locais (`.epub`), liberados aos poucos pelo forrageador EPUB — um pedaço por ciclo, em ordem, até o acervo acabar.
 
 Para regenerar os corpus de raciocínio e de semântica/matemática:
 
@@ -76,7 +75,7 @@ python main.py evolve --data data/curriculum data/wikipedia --cycles 3 --steps 1
 
 ## Acervo local de livros (EPUB)
 
-O forrageador EPUB lê os 578 livros de `data/578 Livros` capítulo a capítulo, na ordem alfabética. A cada ciclo ele extrai `--epub-per-cycle` capítulos (até `--epub-growth * geração` a mais), grava um `feed-XXXXX.txt` em `data/livros` e entra no domínio `livros` do currículo.
+O forrageador EPUB lê os 578 livros de `data/578 Livros` capítulo a capítulo, na ordem alfabética. A cada ciclo ele extrai `--epub-per-cycle` capítulos (até `--epub-growth * geração` a mais), grava um `feed-XXXXX.txt` em `data/livros` e entra no domínio `livros` do replay. Como não há etapa `literatura` no currículo, os capítulos entram pelo treino de arquivo (`archive:livros`) com peso menor que as trilhas dedicadas — a biblioteca fica disponível sob demanda, sem dominar o ciclo.
 
 ```powershell
 python main.py develop --data data/curriculum --epub-dir "data/578 Livros" --epub-per-cycle 5 --epub-growth 2 --steps 100

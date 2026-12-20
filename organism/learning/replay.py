@@ -411,6 +411,20 @@ class ShardedReplay:
             self.save()
         return removed
 
+    def prune_domains(self, domains) -> int:
+        """Drop archive entries whose domain matches, e.g. retiring a curriculum track."""
+        unwanted = {str(domain).casefold() for domain in domains}
+        kept = [entry for entry in self.entries if str(entry.get("domain", "geral")).casefold() not in unwanted]
+        removed = len(self.entries) - len(kept)
+        if removed:
+            self.entries = kept
+            self.save()
+        return removed
+
+    def release_cache(self) -> None:
+        """Drop lazily encoded token ids; shard records keep their own ids."""
+        self._ids_cache.clear()
+
     def partition(self) -> tuple[list[dict], list[dict]]:
         return split_entries(self.entries)
 

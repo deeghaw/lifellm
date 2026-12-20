@@ -49,7 +49,7 @@ python tools\generate_curriculum.py
 python tools\generate_dialogue.py
 ```
 
-Treine com o currículo, livros e temas da Wikipédia:
+Treine com o currículo e temas da Wikipédia (o exemplo inclui a biblioteca EPUB opcional):
 
 ```powershell
 python main.py develop --data data\curriculum --epub-dir "data\578 Livros" --epub-per-cycle 1 --wiki-topics "programação em Python" "redes de computadores" "IPv6" "DNS" --wiki-topic-per-cycle 4 --technical-per-cycle 4 --steps 100 --cycles 10
@@ -99,7 +99,7 @@ As camadas antigas são copiadas, e as unidades novas começam como identidade p
 
 O parâmetro `--grow-every` controla a frequência. Crescimento só é aceito com dados fixos de validação e exemplos de replay. Isso adapta crescimento progressivo, expansão por profundidade e largura, morfismo funcional por identidade e replay para aprendizado contínuo. Não é uma implementação do Progressive Growing of GANs, que foi proposto para GANs e resolução de imagens.
 
-O replay é persistido de forma particionada em `runs/organism/replay/`: `index.json` guarda metadados (digests, domínio, origem, arquivo e linha do shard) e `shards/shard_*.jsonl` guardam texto e ids de token já codificados. Como o vocabulário só cresce por acréscimo, os ids permanecem válidos entre ciclos e o treino não retokeniza o acervo. Arquivos-fonte já ingeridos são reconhecidos por tamanho e data de modificação, então cada ciclo lê apenas conteúdo novo. Entradas migradas de um `replay.json` antigo não têm ids e são codificadas sob demanda em memória. Um replay antigo em `replay.json` é importado automaticamente na primeira carga. `Corpus.load` ainda tem o teto de 100 mil documentos por chamada; fontes maiores precisam ser processadas em lotes. O uso de memória do índice cresce com o conteúdo; para escala maior, o índice deve migrar para um armazenamento próprio. A avaliação mede retenção observável nos domínios testados, não consciência nem propriedades biológicas.
+O replay é persistido de forma particionada em `runs/organism/replay/`: `index.json` guarda metadados (digests, domínio, origem, arquivo e linha do shard) e `shards/shard_*.jsonl` guardam texto e ids de token já codificados. Como o vocabulário só cresce por acréscimo, os ids permanecem válidos entre ciclos e o treino não retokeniza o acervo. Arquivos-fonte já ingeridos são reconhecidos por tamanho e data de modificação, então cada ciclo lê apenas conteúdo novo. Entradas migradas de um `replay.json` antigo não têm ids e são codificadas sob demanda em memória. Um replay antigo em `replay.json` é importado automaticamente na primeira carga. `Corpus.load` ainda tem o teto de 100 mil documentos por chamada; fontes maiores precisam ser processadas em lotes. O uso de memória do índice cresce com o conteúdo; para escala maior, o índice deve migrar para um armazenamento próprio. Ao fim de cada ciclo, maturação e crescimento, o lifecycle libera caches derivados (ids tokenizados em memória, cache de encoding e cache de tensores CUDA não utilizados) sem tocar no replay, nos checkpoints ou no estado do otimizador — liberar memória entre ciclos não prejudica o modelo em desenvolvimento, pois todo o conhecimento persistido está em disco. A avaliação mede retenção observável nos domínios testados, não consciência nem propriedades biológicas.
 
 ## Pastas importantes
 
