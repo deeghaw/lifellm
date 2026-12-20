@@ -1,6 +1,7 @@
 from __future__ import annotations
 import gc
 import json
+import os
 import time
 import torch
 from pathlib import Path
@@ -57,7 +58,11 @@ class Lifecycle:
         tokenizer=Tokenizer(); corpus,loaded=self._load_new_documents(corpus_paths,tokenizer); docs=[d.text for d in corpus.documents]; print(f"[genesis] {len(corpus)} documentos; construindo vocabulário...",flush=True); tokenizer.grow(docs,100000); tokenizer.grow_characters(docs); tokenizer.grow_ngrams(docs,1000)
         architecture={**self.architecture,"vocab_size":len(tokenizer.vocab)}; model=OrganismModel(**architecture); genome=Genome(self._new_id(),None,0,architecture,tokenizer.revision,[str(x) for x in corpus_paths]); self.store.save_generation(model,genome,tokenizer,extra={"stage":"genesis"}); self.replay.add(corpus,"genesis",tokenizer); self.replay.mark_files(loaded); self._set_current(genome.organism_id); print(f"[genesis] id={genome.organism_id} params={model.parameter_count()} vocab={len(tokenizer.vocab)}",flush=True); self._release_memory(); return model,genome,tokenizer
     def _new_id(self): import uuid; return uuid.uuid4().hex[:12]
-    def _set_current(self,organism_id:str): self.state_path.write_text(json.dumps({"current":organism_id}),encoding="utf-8")
+    def _set_current(self,organism_id:str):
+        self.state_path.parent.mkdir(parents=True,exist_ok=True)
+        temporary=self.state_path.with_name(f".{self.state_path.name}.{os.getpid()}.tmp")
+        temporary.write_text(json.dumps({"current":organism_id}),encoding="utf-8")
+        os.replace(temporary,self.state_path)
     def _release_memory(self):
         """Drop derived caches between phases; checkpoints and replay stay on disk."""
         self.replay.release_cache()

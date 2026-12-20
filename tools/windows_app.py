@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -269,13 +270,17 @@ class OrganismApp(tk.Tk):
         current_path = out_dir / "current.json"
         if not current_path.exists():
             raise RuntimeError("Ainda não há um checkpoint treinado. Aguarde a primeira geração.")
-        try:
-            checkpoint_id = json.loads(current_path.read_text(encoding="utf-8"))["current"]
-            report_path = out_dir / f"report-{checkpoint_id}.json"
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            return checkpoint_id, int(report["generation"])
-        except (OSError, KeyError, ValueError) as exc:
-            raise RuntimeError("O checkpoint está sendo salvo. Tente novamente em alguns segundos.") from exc
+        last_error = None
+        for _ in range(20):
+            try:
+                checkpoint_id = json.loads(current_path.read_text(encoding="utf-8"))["current"]
+                report_path = out_dir / f"report-{checkpoint_id}.json"
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                return checkpoint_id, int(report["generation"])
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                last_error = exc
+                time.sleep(0.25)
+        raise RuntimeError("O checkpoint atual não ficou disponível após várias tentativas. Tente atualizar o modelo novamente.") from last_error
 
     def _output_directory(self) -> Path:
         path = Path(self.vars["out"].get().strip() or "runs/organism")
