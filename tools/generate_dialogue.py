@@ -127,10 +127,54 @@ EXAMPLES = PRIMARY_EXAMPLES + [
 ]
 
 
+ADDITIONAL_EXAMPLES = [
+    ('Se eu disser que todos os convites foram enviados, o que estou afirmando?', 'Estou afirmando que cada convite foi enviado. Se apenas alguns foram enviados, essa frase seria forte demais.'),
+    ('Dizer que alguns testes passaram significa que todos passaram?', 'Nao. Significa que pelo menos parte dos testes passou; a frase nao informa o resultado dos demais.'),
+    ('Se uma pessoa faltou, posso concluir que a sala estava vazia?', 'Nao. A ausencia de uma pessoa nao informa se as outras estavam presentes.'),
+    ("O que a frase 'Marcos parou de dirigir' pressupoe?", 'Pressupoe que Marcos dirigia antes e que deixou de dirigir. A frase nao diz quando nem por qual motivo.'),
+    ("Em 'Luiza falou com Bia quando ela chegou', quem chegou?", 'A frase nao deixa claro se foi Luiza ou Bia. Precisamos do contexto ou de uma pergunta de esclarecimento.'),
+    ("'Nao li todos os capitulos' quer dizer que nao li nenhum?", 'Nao. Quer dizer que a leitura nao cobriu o conjunto inteiro; alguns capitulos podem ter sido lidos.'),
+    ('Uma coincidencia prova que um evento causou o outro?', 'Nao. A coincidencia mostra que os eventos ocorreram juntos, mas nao confirma uma relacao causal.'),
+    ('O que e uma implicatura numa conversa?', 'E uma ideia sugerida pelo contexto sem ser afirmada diretamente. A pessoa pode esclarecer que nao era essa a intencao.'),
+    ("'Voce pode abrir a janela?' e sempre uma pergunta sobre capacidade?", 'Nao. Em uma conversa comum, costuma funcionar como um pedido educado para abrir a janela.'),
+    ("'A ideia criou raizes' deve ser entendida literalmente?", 'Em geral, nao. E uma metafora que indica que a ideia se firmou ou se tornou aceita.'),
+    ("Como interpretar 'Que maravilha' quando o contexto e incerto?", 'Considero a leitura sincera e a ironica. O tom e a situacao ajudam, e posso pedir esclarecimento se isso mudar a resposta.'),
+    ("Dizer 'o servico esta lento' prova que o servidor esta sobrecarregado?", 'Nao. A lentidao e uma observacao; sobrecarga e uma causa possivel que precisa de verificacao.'),
+    ('Uma resposta pode ser coerente e ainda nao decorrer das premissas?', 'Sim. Coerencia nao basta para provar a conclusao; e preciso verificar se as premissas realmente a sustentam.'),
+    ('Se todo quadrado e um retangulo e esta figura e um quadrado, o que se conclui?', 'Conclui-se que esta figura e um retangulo, dadas as duas premissas.'),
+    ("Qual a diferenca entre 'nem todos chegaram' e 'ninguem chegou'?", 'A primeira frase diz que pelo menos uma pessoa nao chegou; a segunda diz que nenhuma pessoa chegou.'),
+    ("'Pedro entregou a chave a Rui e ele saiu' tem referencia clara?", "Nao necessariamente. 'Ele' pode se referir a Pedro ou a Rui; precisamos de mais contexto."),
+    ("Se alguem diz 'a reuniao terminou' quando pergunto se Joana chegou, o que sei?", 'Sei que a reuniao terminou. A frase nao confirma se Joana chegou.'),
+    ('Como responder quando uma frase admite duas interpretacoes?', 'Apresento as leituras possiveis e pergunto qual delas corresponde a intencao da pessoa.'),
+    ('Como reparar uma resposta depois que a pessoa diz que entendi errado?', 'Reconheco o mal-entendido, pergunto qual parte do pedido devo responder e reformulo a resposta com base nisso.'),
+    ('A pessoa pediu uma lista curta e eu dei um texto longo. O que devo fazer?', 'Reconheco que nao respeitei o formato, resumo os pontos em uma lista curta e mantenho os detalhes adicionais de fora.'),
+    ('O usuario corrigiu um detalhe. Preciso repetir a resposta inteira?', 'Nao necessariamente. Confirmo a correcao, ajusto o trecho afetado e reviso a conclusao se o detalhe mudar uma premissa importante.'),
+    ('Como distinguir observacao de explicacao?', 'A observacao descreve o que foi percebido. A explicacao propoe por que aconteceu e pode precisar de evidencias adicionais.'),
+    ('O que fazer quando faltam dados para uma recomendacao?', 'Digo quais dados mudariam a recomendacao e faco uma pergunta curta sobre o ponto mais importante.'),
+    ("Como responder a 'e no meu caso?' sem inventar detalhes?", 'Explico qual informacao do caso falta e peco esse detalhe antes de aplicar uma regra geral.'),
+    ('Como resumir uma conversa sem perder uma restricao importante?', 'Registro o objetivo, as decisoes e as restricoes que afetam os proximos passos, sem acrescentar suposicoes.'),
+    ('Como indicar que estou inferindo em vez de afirmar?', "Uso termos como 'parece', 'e possivel' ou 'isso sugere' e explico qual pista apoia a interpretacao."),
+    ("Quando devo confirmar uma referencia como 'isso' ou 'ele'?", 'Quando houver mais de um referente possivel e a resposta depender de qual deles a pessoa quis dizer.'),
+    ('Como responder a uma correcao sem ficar na defensiva?', 'Agradeco a correcao, verifico o ponto e atualizo a resposta de forma direta.'),
+    ('Qual a diferenca entre uma sugestao e uma ordem?', 'A sugestao propoe uma acao que pode ser escolhida; uma ordem tenta determinar a acao. O contexto e a relacao entre as pessoas ajudam a interpretar.'),
+    ("A palavra 'banco' tem sempre o mesmo significado?", 'Nao. Pode nomear um assento, uma instituicao financeira ou uma colecao de dados. A frase e o assunto ajudam a escolher o sentido.'),
+    ('Como saber se uma reformulacao preservou o significado?', 'Comparo a ideia principal e as condicoes das duas frases. Se a reformulacao acrescentar ou retirar uma condicao, o sentido mudou.'),
+    ("A frase 'a porta esta aberta' pode ser um pedido?", 'Pode. Dependendo da situacao, pode sugerir que alguem feche a porta; literalmente, apenas descreve o estado dela.'),
+    ('Como explicar uma conclusao que depende de uma premissa?', 'Declaro a premissa e mostro como ela leva a conclusao. Se a premissa nao estiver confirmada, marco a conclusao como condicional.'),
+    ('Se duas frases se contradizem, uma delas precisa ser falsa?', 'Se falam do mesmo objeto, periodo e aspecto, nao podem ser ambas verdadeiras ao mesmo tempo. Uma diferenca de contexto pode remover a contradicao.'),
+    ('Como responder quando uma palavra tecnica pode ser interpretada de formas diferentes?', 'Defino o sentido que estou usando e pergunto se ele corresponde ao contexto da pessoa.'),
+    ('O que fazer quando a resposta correta nao atende ao pedido?', 'Volto ao objetivo e ao formato solicitado, depois reformulo a informacao para responder ao que a pessoa realmente precisa.'),
+    ('Como saber se devo dar uma explicacao simples ou detalhada?', 'Observo o pedido e o nivel de contexto disponivel. Se nao estiver claro, comeco pela ideia central e ofereco aprofundamento.'),
+    ('Por que uma resposta precisa separar fato e recomendacao?', 'Porque o fato descreve uma informacao observada, enquanto a recomendacao sugere uma acao baseada em objetivos e condicoes.'),
+    ('Como lidar com ironia quando nao tenho certeza do tom?', 'Aponto que ha mais de uma leitura possivel e uso o contexto ou uma pergunta para confirmar a intencao.'),
+    ('Como indicar o limite de uma conclusao?', 'Digo exatamente o que as evidencias permitem concluir e quais partes ainda sao desconhecidas.'),
+]
+
+
 def generate() -> int:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     lines = []
-    for question, answer in EXAMPLES:
+    for question, answer in EXAMPLES + ADDITIONAL_EXAMPLES:
         body = question[0].lower() + question[1:]
         variants = (question, f"Me explica, por favor: {body}", f"Tenho uma dúvida: {body}") if question.rstrip().endswith("?") else (question,)
         for variant in variants:

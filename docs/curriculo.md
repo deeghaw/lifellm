@@ -8,7 +8,7 @@ Os materiais locais em `data/curriculum/programacao/` cobrem fundamentos, Python
 
 O ciclo `develop` busca quatro páginas técnicas por padrão, alternando entre documentação oficial do Python, MDN, NIC.br/IPv6.br e CERT.br. O cursor é salvo em `runs/organism/technical_work/sources.json`; a aquisição mantém o domínio do documento e respeita pausas solicitadas pelo servidor. A interface Windows permite alterar o lote ou desativar essa fonte.
 
-Os temas padrão da Wikipédia também foram trocados por programação, Linux, redes, TCP/IP, IPv6, DNS, roteamento e segurança de redes. A carga de artigos gerais fica menor que a carga das trilhas técnicas. A trilha de literatura foi removida do currículo; o forrageador EPUB continua disponível sob demanda (ver "Acervo local de livros").
+Os temas padrão da Wikipédia são opcionais na interface: selecionar uma pasta EPUB não inicia a busca de artigos. A etapa livros está disponível no currículo e pode ser movida na aba Sequência curricular. A documentação técnica também pode ser desativada.
 
 ## Fontes técnicas
 
@@ -25,9 +25,9 @@ O currículo inclui os domínios de linguagem, diálogo, programação, infraest
 - `semantica`: conceitos, relações e significado.
 - `matematica`: aritmética e operações básicas.
 - `ciencias`: explicações introdutórias de física, biologia e química.
-- `dialogo`: pares pergunta/resposta em JSONL e lições de conversa. `01_dialogo_semantico.md` forma o diálogo sobre operações de significado — definir por relação, resolver ambiguidade pelo contexto, reformular com sinônimos, comparar sentidos e admitir incerteza — e `03_conversa_compreensivel.md` enriquece a base primária com cumprimentos, pedidos de esclarecimento, confirmação, acompanhamento de contexto e explicações simples desde os primeiros ciclos.
+- dialogo: pares pergunta/resposta e lições de conversa. Os arquivos 01_dialogo_semantico.md e 03_conversa_compreensivel.md ensinam operações de significado, esclarecimento, confirmação e acompanhamento de contexto. 04_dialogo_cooperativo.md amplia a prática com reparo de mal-entendidos, restrições, formatos, resumos e calibração de certeza.
 - `linguagem`: além de frases e gramática, `04_perguntas_e_respostas.md` treina palavras interrogativas, respostas curtas e completas, confirmação, negação e reformulação.
-- `semantica`: além das relações entre palavras, `04_compreensao_em_contexto.md` treina referência, inferência, pressuposição e negociação de sentido em diálogo.
+- semantica: alem das relações entre palavras, 04_compreensao_em_contexto.md e 05_inferencia_e_uso.md treinam referencia, inferencia, pressuposicao, implicatura, escopo, ambiguidade e intencao comunicativa.
 - `raciocinio`: 12.000 exemplos gerados por `tools/generate_reasoning.py` — aritmética contextual, silogismos, analogias semânticas, sinonímia, negação e ordenação.
 - `semantica/gerado/`: ~20 mil exemplos de `tools/generate_curriculum.py` — sinônimos, antônimos, categorias, analogias, definições e hiperônimos.
 - `matematica/gerado/`: ~30 mil exemplos de `tools/generate_curriculum.py` — operações, tabuada, problemas, frações, porcentagem, sequências e comparação.
@@ -41,7 +41,7 @@ python tools/generate_curriculum.py
 python tools/generate_dialogue.py
 ```
 
-O gerador de diálogo produz pares em português com o formato `Pergunta: ... Resposta: ...`, começando por conversa cotidiana e pedidos de esclarecimento e incluindo programação, Python e redes. O modelo continua sendo treinado nesse formato. O ciclo registra a perda de validação do domínio `dialogo`, e a interface mostra esse valor em um cartão separado da avaliação geral. A maturação mantém exemplos de diálogo, linguagem, semântica, programação e redes no replay para não deixar essas habilidades desaparecerem entre ciclos.
+O gerador de diálogo produz pares em português no formato Pergunta/Resposta, incluindo conversa cotidiana, pedidos de esclarecimento, reparo de mal-entendidos, referências, inferências, pragmática, programação, Python e redes. O modelo continua sendo treinado nesse formato. Cada ciclo registra a perda de validação do domínio diálogo e mede QA top-1; a interface mostra essa métrica separada da avaliação geral. A maturação preserva exemplos de diálogo, linguagem, semântica, programação e redes no replay.
 
 A perda de tokens não mede se uma resposta corresponde ao sentido da pergunta; a UI a identifica como `token loss`. Cada ciclo também alinha representações de perguntas às respostas correspondentes com exemplos negativos em lote e mede `QA top-1` num conjunto de pares reservado para validação. A aba Chat e o notebook geram a resposta diretamente com o modelo do checkpoint atual, no formato `Pergunta:/Resposta:` usado no treinamento, e exibem o texto como saiu — sem índice de respostas prontas, grounding, fallback ou filtro.
 
@@ -75,15 +75,28 @@ Os arquivos serão salvos em `data/wikipedia`. Depois, inclua esse diretório no
 python main.py evolve --data data/curriculum data/wikipedia --cycles 3 --steps 100
 ```
 
+
+## Sequencia de conteudos
+
+A aba Sequencia curricular permite reordenar linguagem, semantica, raciocinio, conhecimento geral, programacao, redes, livros EPUB e dialogo. A ordem controla as etapas efetivas de treino em cada ciclo; etapas sem documentos sao ignoradas. O padrao termina com dialogo e coloca livros antes dele.
+
+Na linha de comando, use --content-order com os nomes das etapas. Etapas omitidas entram depois das escolhidas para preservar um ciclo completo:
+
+~~~powershell
+python main.py develop --data data/curriculum --epub-dir "data/578 Livros" --content-order foundation semantics livros dialogue reasoning knowledge programacao infra_redes
+~~~
+
+Temas da Wikipédia e documentação técnica são aquisições opcionais na interface. Para treinar apenas com livros, deixe os temas vazios e a opção de documentação desligada.
+
 ## Acervo local de livros (EPUB)
 
-O forrageador EPUB lê os 578 livros de `data/578 Livros` capítulo a capítulo, na ordem alfabética. A cada ciclo ele extrai `--epub-per-cycle` capítulos (até `--epub-growth * geração` a mais), grava um `feed-XXXXX.txt` em `data/livros` e entra no domínio `livros` do replay. Como não há etapa `literatura` no currículo, os capítulos entram pelo treino de arquivo (`archive:livros`) com peso menor que as trilhas dedicadas — a biblioteca fica disponível sob demanda, sem dominar o ciclo.
+O forrageador EPUB lê os livros de data/578 Livros capítulo a capítulo, na ordem alfabética. A cada ciclo extrai epub-per-cycle capítulos (mais epub-growth por geração), grava um feed-XXXXX.txt em data/livros e adiciona o conteúdo ao replay. O domínio livros tem uma etapa própria com peso 0,6, que pode ser movida na aba Sequência curricular.
 
 ```powershell
 python main.py develop --data data/curriculum --epub-dir "data/578 Livros" --epub-per-cycle 5 --epub-growth 2 --steps 100
 ```
 
-- O cursor fica em `runs/organism/epub_work/feeder.json` (livro, capítulo e arquivo emitido) — retoma de onde parou, inclusive no meio de um livro.
+- O cursor fica em runs/organism/epub_work/feeder.json e retoma de onde parou, inclusive no meio de um livro.
 - EPUBs corrompidos ou sem capítulos válidos são pulados automaticamente.
 - Cada capítulo é truncado em 20.000 caracteres; o texto é extraído do XHTML do livro sem marcação.
 - Quando o acervo acabar, o forrageador para de liberar arquivos e o treinamento continua só com o corpus já ingerido + replay.
@@ -127,7 +140,7 @@ python main.py develop --data data/curriculum data/aurora --hf-dataset Itau-Unib
 - `--hf-per-cycle`: textos liberados por ciclo.
 - `--hf-growth`: aumento do lote por geração.
 - Os textos viram `data/aurora/feed-XXXXX.txt` e entram no domínio `aurora` do currículo.
-- O cursor fica em `runs/organism/hf_work/feeder.json` — retoma de onde parou.
+- O cursor fica em runs/organism/hf_work/feeder.json e retoma de onde parou.
 
 Você pode combinar com o dump da Wikipédia ou usá-lo sozinho. O Aurora-PT é a fonte principal recomendada por ser texto corrido, sem marcação wiki.
 

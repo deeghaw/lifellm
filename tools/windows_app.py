@@ -107,14 +107,17 @@ class OrganismApp(tk.Tk):
         self.tabs.pack(fill="both", expand=True, padx=24, pady=(0, 14))
         self.run_tab = ttk.Frame(self.tabs, padding=16)
         self.source_tab = ttk.Frame(self.tabs, padding=16)
+        self.sequence_tab = ttk.Frame(self.tabs, padding=16)
         self.log_tab = ttk.Frame(self.tabs, padding=12)
         self.chat_tab = ttk.Frame(self.tabs, padding=16)
         self.tabs.add(self.run_tab, text="Treinamento")
         self.tabs.add(self.source_tab, text="Fontes de conteúdo")
+        self.tabs.add(self.sequence_tab, text='Sequ\xeancia curricular')
         self.tabs.add(self.log_tab, text="Execução ao vivo")
         self.tabs.add(self.chat_tab, text="Chat")
         self._build_run_tab()
         self._build_source_tab()
+        self._build_sequence_tab()
         self._build_log_tab()
         self._build_chat_tab()
 
@@ -179,6 +182,57 @@ class OrganismApp(tk.Tk):
         ttk.Button(actions, text="Baixar dump da Wikipédia", command=self.fetch_wikipedia_dump).grid(row=2, column=1, sticky="w")
         ttk.Label(actions, text=f"Python: {self.python}", style="Panel.TLabel").grid(row=3, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
+    def _build_sequence_tab(self):
+        panel = ttk.Frame(self.sequence_tab, style="Panel.TFrame", padding=16)
+        panel.pack(fill="both", expand=True)
+        panel.columnconfigure(0, weight=1)
+        ttk.Label(panel, text="Etapas aplicadas no treinamento", style="Panel.TLabel", font=("Segoe UI Semibold", 11)).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(panel, text='Selecione uma etapa e use os bot\xf5es para mudar a ordem. Etapas sem documentos s\xe3o ignoradas.', style="Panel.TLabel", wraplength=760).grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 12))
+        self.curriculum_labels = {
+            "foundation": 'Linguagem e fundamentos',
+            "semantics": 'Sem\xe2ntica e compreens\xe3o',
+            "reasoning": 'Racioc\xednio, matem\xe1tica e ci\xeancias',
+            "knowledge": 'Conhecimento geral',
+            "programacao": 'Programa\xe7\xe3o',
+            "infra_redes": 'Infraestrutura de redes',
+            "livros": 'Livros EPUB',
+            "dialogue": 'Di\xe1logo',
+        }
+        self.curriculum_order = list(self.curriculum_labels)
+        self.curriculum_list = tk.Listbox(panel, height=8, bg="#202b38", fg="#edf2f7", selectbackground="#167d74", relief="flat", highlightthickness=0, font=("Segoe UI", 10), exportselection=False)
+        self.curriculum_list.grid(row=2, column=0, sticky="nsew", padx=(0, 12))
+        controls = ttk.Frame(panel, style="Panel.TFrame")
+        controls.grid(row=2, column=1, sticky="n")
+        ttk.Button(controls, text="Mover para cima", command=lambda: self._move_curriculum_stage(-1)).pack(fill="x", pady=(0, 6))
+        ttk.Button(controls, text="Mover para baixo", command=lambda: self._move_curriculum_stage(1)).pack(fill="x", pady=(0, 16))
+        ttk.Button(controls, text="Restaurar ordem padr\u00e3o", command=self._reset_curriculum_order).pack(fill="x")
+        panel.rowconfigure(2, weight=1)
+        self._refresh_curriculum_list()
+
+    def _refresh_curriculum_list(self, selected=0):
+        self.curriculum_list.delete(0, tk.END)
+        for name in self.curriculum_order:
+            self.curriculum_list.insert(tk.END, self.curriculum_labels[name])
+        if self.curriculum_order:
+            selected = max(0, min(selected, len(self.curriculum_order) - 1))
+            self.curriculum_list.selection_set(selected)
+            self.curriculum_list.activate(selected)
+
+    def _move_curriculum_stage(self, direction: int):
+        selected = self.curriculum_list.curselection()
+        if not selected:
+            return
+        index = selected[0]
+        destination = index + direction
+        if destination < 0 or destination >= len(self.curriculum_order):
+            return
+        self.curriculum_order[index], self.curriculum_order[destination] = self.curriculum_order[destination], self.curriculum_order[index]
+        self._refresh_curriculum_list(destination)
+
+    def _reset_curriculum_order(self):
+        self.curriculum_order = list(self.curriculum_labels)
+        self._refresh_curriculum_list()
+
     def _build_source_tab(self):
         panel = ttk.Frame(self.source_tab, style="Panel.TFrame", padding=16)
         panel.pack(fill="both", expand=True)
@@ -193,7 +247,7 @@ class OrganismApp(tk.Tk):
         self._field(panel, "Capítulos extras por geração", "epub_growth", "0", 2, 2)
 
         self._section(panel, "Wikipédia por temas", 3)
-        self._field(panel, "Temas (separe por vírgula)", "wiki_topics", "programação em Python, algoritmos, engenharia de software, redes de computadores, TCP/IP, IPv6, DNS, roteamento de redes, Linux, segurança de redes", 4, 0, width=54)
+        self._field(panel, "Temas (opcional; separe por v\u00edrgula)", "wiki_topics", "", 4, 0, width=54)
         self._field(panel, "Artigos por ciclo", "wiki_topic_per", "4", 5, 0)
         self._field(panel, "Dump local (.bz2 ou .xml)", "wiki_dump", "", 6, 0, width=34)
         ttk.Button(panel, text="Procurar", command=lambda: self._browse_file("wiki_dump", "Escolha o dump da Wikipédia")).grid(row=6, column=3, sticky="w")
@@ -202,7 +256,7 @@ class OrganismApp(tk.Tk):
 
         self._section(panel, "Documentação técnica em português", 8)
         self._field(panel, "Páginas oficiais por ciclo", "technical_per", "4", 9, 0)
-        self.technical_enabled = tk.BooleanVar(value=True)
+        self.technical_enabled = tk.BooleanVar(value=False)
         ttk.Checkbutton(panel, text="Adquirir documentação de Python, MDN, NIC.br e CERT.br", variable=self.technical_enabled).grid(row=9, column=2, columnspan=3, sticky="w")
 
         self._section(panel, "Hugging Face Datasets", 10)
@@ -395,9 +449,11 @@ class OrganismApp(tk.Tk):
                "--max-new-ngrams", str(self._number("new_ngrams", "Novos subtermos"))]
         if cycles is not None:
             cmd.extend(["--cycles", str(cycles)])
-        if self.stop_path.exists():
-            self.stop_path.unlink()
-        cmd.extend(["--stop-file", str(self.stop_path)])
+        try:
+            self.stop_path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise ValueError(f"Nao foi possivel limpar o pedido de parada anterior: {exc}") from exc
+        cmd.extend(["--stop-file", str(self.stop_path), "--content-order", *self.curriculum_order])
         epub_dir = self.vars["epub_dir"].get().strip()
         if epub_dir:
             if not Path(epub_dir).is_dir(): raise ValueError(f"Pasta EPUB não encontrada: {epub_dir}")
@@ -423,7 +479,7 @@ class OrganismApp(tk.Tk):
     def start_training(self, continuous: bool = False):
         try:
             command = self._build_command(continuous=continuous)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             messagebox.showerror("Parâmetros inválidos", str(exc), parent=self)
             return
         label = "Treinamento contínuo iniciado" if continuous else "Ciclos finitos iniciados"
@@ -516,11 +572,15 @@ class OrganismApp(tk.Tk):
             self.events.put(("metric", ("stage", "Crescimento do modelo")))
 
     def request_stop(self):
-        self.stop_path.parent.mkdir(parents=True, exist_ok=True)
-        self.stop_path.write_text("stop after cycle", encoding="utf-8")
+        try:
+            self.stop_path.parent.mkdir(parents=True, exist_ok=True)
+            self.stop_path.write_text("stop after cycle", encoding="utf-8")
+        except OSError as exc:
+            messagebox.showerror("Falha ao pedir parada", str(exc), parent=self)
+            return
         self.stop_button.configure(state="disabled")
-        self.metric_labels["stage"].configure(text="Parando após o ciclo")
-        self._append_log("\nPedido de parada recebido. O ciclo atual será salvo antes de encerrar.\n")
+        self.metric_labels["stage"].configure(text='Parando ap\xf3s o ciclo')
+        self._append_log('\nPedido de parada recebido. O ciclo atual ser\xe1 salvo antes de encerrar.\n')
 
     def _poll(self):
         try:
@@ -552,7 +612,11 @@ class OrganismApp(tk.Tk):
                     self.run_button.configure(state="normal")
                     self.continuous_button.configure(state="normal")
                     self.stop_button.configure(state="disabled")
-                    if self.stop_path.exists(): self.stop_path.unlink()
+                    try:
+                        self.stop_path.unlink(missing_ok=True)
+                    except OSError as exc:
+                        self._append_log(f"\n[erro] Nao foi possivel limpar o pedido de parada: {exc}\n")
+                    self.active_can_stop = False
                     status = "Concluído" if value == 0 else f"Finalizado com código {value}"
                     self.metric_labels["stage"].configure(text=status)
                     self._append_log(f"\n{status}.\n")

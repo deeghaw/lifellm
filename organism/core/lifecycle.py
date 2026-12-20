@@ -7,7 +7,7 @@ import torch
 from pathlib import Path
 from ..core.organism import OrganismFactory
 from ..knowledge.corpus import Corpus, is_legacy_dialogue_source
-from ..knowledge.curriculum import DEFAULT_CURRICULUM
+from ..knowledge.curriculum import ordered_curriculum
 from ..cognition.grounding import GroundedKnowledge
 from ..knowledge.tokenizer import Tokenizer
 from ..learning.replay import ReplayBuffer, ShardedReplay, entry_content_digest
@@ -17,8 +17,8 @@ from ..storage.checkpoints import CheckpointStore, Genome
 from ..neural.model import OrganismModel
 
 class Lifecycle:
-    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=2000,growth_distill_batches=100,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512):
-        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ShardedReplay.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None or int(replay_sample_size)<=0 else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None or int(growth_distill_batches)<=0 else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
+    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=2000,growth_distill_batches=100,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512,curriculum_order=None):
+        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=ordered_curriculum(curriculum_order); self.replay=ShardedReplay.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None or int(replay_sample_size)<=0 else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None or int(growth_distill_batches)<=0 else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
         if removed: print(f"[replay] removidos {removed} exemplos de dialogo legado com respostas incorretas",flush=True)
     def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0):
         from ..knowledge.wikidump import DumpFeeder
@@ -593,35 +593,49 @@ class Lifecycle:
                 model,genome,tokenizer=self.grow_current(self._growth_mutation(grow_mode,grow_delta,grow_repeat,grow_boost))
                 results.append({"stage":"growth",**self.last_growth_result,"id":genome.organism_id,"generation":genome.generation,"parameters":model.parameter_count()})
         return results
-    def continuous(self,data_paths,steps=100,grow_every=1,max_cycles=None,grow_mode="moe",grow_delta=1,grow_repeat=2,grow_boost=3.0):
+    @staticmethod
+    def _stop_requested(stop_file):
+        return bool(stop_file and Path(stop_file).exists())
+
+    def continuous(self,data_paths,steps=100,grow_every=1,max_cycles=None,grow_mode="moe",grow_delta=1,grow_repeat=2,grow_boost=3.0,stop_file=None):
         current=self.current_id()
         if current is None:
             model,genome,tokenizer=self.genesis(data_paths); current=genome.organism_id
         results=[]; i=0
-        while max_cycles is None or i<max_cycles:
+        while (max_cycles is None or i<max_cycles) and not self._stop_requested(stop_file):
             model,genome,metrics=self.cycle(current,data_paths,steps=steps); current=genome.organism_id
             results.append({"id":current,"generation":genome.generation,"parameters":metrics["parameters"],"eval_loss":metrics["eval_loss"]})
             if max_cycles is None and len(results)>300: del results[:-300]
+            if self._stop_requested(stop_file):
+                print("[stop] ciclo salvo; encerrando antes do crescimento",flush=True)
+                break
             if grow_every and ((i+1)%grow_every==0):
                 model,genome,tokenizer=self.grow_current(self._growth_mutation(grow_mode,grow_delta,grow_repeat,grow_boost)); current=genome.organism_id
                 results.append({"stage":"growth",**self.last_growth_result,"id":current,"generation":genome.generation,"parameters":model.parameter_count()})
                 if max_cycles is None and len(results)>300: del results[:-300]
             i+=1
         return results
+
     def develop(self,data_paths,steps=100,mature_steps=50,grow_every=3,max_cycles=None,max_new_vocab=256,max_new_ngrams=64,stop_file=None,grow_mode="moe",grow_delta=1,grow_repeat=2,grow_boost=3.0):
         current=self.current_id()
         if current is None:
             model,genome,tokenizer=self.genesis(data_paths); current=genome.organism_id
         results=[]; i=0
-        while (max_cycles is None or i<max_cycles) and not (stop_file and Path(stop_file).exists()):
+        while (max_cycles is None or i<max_cycles) and not self._stop_requested(stop_file):
             model,genome,metrics=self.cycle(current,data_paths,steps=steps,max_new_vocab=max_new_vocab,max_new_ngrams=max_new_ngrams); current=genome.organism_id
             print(f"[train] gen={genome.generation} eval_loss={metrics['eval_loss']:.4f} params={metrics['parameters']}",flush=True)
             results.append({"stage":"train","id":current,"generation":genome.generation,"parameters":metrics["parameters"],"eval_loss":metrics["eval_loss"]})
             if max_cycles is None and len(results)>300: del results[:-300]
+            if self._stop_requested(stop_file):
+                print("[stop] ciclo salvo; encerrando antes da maturacao",flush=True)
+                break
             model,genome,metrics=self.mature(current,steps=mature_steps); current=genome.organism_id
             print(f"[mature] loss={metrics['maturation_loss']:.4f} gen={genome.generation}",flush=True)
             results.append({"stage":"mature","id":current,"generation":genome.generation,"parameters":metrics["parameters"],"maturation_loss":metrics["maturation_loss"]})
             if max_cycles is None and len(results)>300: del results[:-300]
+            if self._stop_requested(stop_file):
+                print("[stop] maturacao salva; encerrando antes do crescimento",flush=True)
+                break
             if grow_every and ((i+1)%grow_every==0):
                 model,genome,tokenizer=self.grow_current(self._growth_mutation(grow_mode,grow_delta,grow_repeat,grow_boost)); current=genome.organism_id
                 growth=self.last_growth_result
