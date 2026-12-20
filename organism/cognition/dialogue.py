@@ -33,7 +33,6 @@ class ChatSession:
 
         for _ in range(12):
             try:
-                report_before = json.loads(report_path.read_text(encoding="utf-8"))
                 before = tuple((path.stat().st_size, path.stat().st_mtime_ns) for path in paths)
                 genome = Genome.load(paths[0])
                 tokenizer = Tokenizer.load(paths[1])
@@ -41,12 +40,13 @@ class ChatSession:
                 model = OrganismModel(**genome.architecture).to(device)
                 model.load_state_dict(saved_model["state_dict"])
                 after = tuple((path.stat().st_size, path.stat().st_mtime_ns) for path in paths)
-                report_after = json.loads(report_path.read_text(encoding="utf-8"))
-                reported_generation = int(report_after["generation"])
+                reported_generation = genome.generation
+                if report_path.exists():
+                    report = json.loads(report_path.read_text(encoding="utf-8"))
+                    reported_generation = int(report["generation"])
                 if (
                     before == after
-                    and int(report_before["generation"]) == reported_generation
-                    and genome.generation == reported_generation
+                    and reported_generation == genome.generation
                     and tokenizer.revision == genome.tokenizer_revision
                 ):
                     return cls(checkpoint_id, reported_generation, root, model, tokenizer)

@@ -175,6 +175,19 @@ def test_chat_returns_raw_model_output_without_canned_fallback(tmp_path):
     assert session.reply([], max_new_tokens=0) == ""
 
 
+def test_genesis_report_allows_chat_checkpoint(tmp_path):
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "sample.md").write_text("\n\n".join(f"Documento de teste {i} com conteudo suficiente para corpus." for i in range(4)), encoding="utf-8")
+    lifecycle = Lifecycle(tmp_path / "runs", architecture={"d_model": 8, "n_heads": 2, "n_layers": 1, "d_ff": 16, "max_seq_len": 16, "dropout": 0.0})
+    _, genome, _ = lifecycle.genesis([corpus])
+    report_path = lifecycle.root / f"report-{genome.organism_id}.json"
+    assert json.loads(report_path.read_text(encoding="utf-8"))["generation"] == 0
+    assert ChatSession.load_latest(genome.organism_id, lifecycle.root).generation == 0
+    report_path.unlink()
+    assert ChatSession.load_latest(genome.organism_id, lifecycle.root).generation == 0
+
+
 def test_growth_trains_new_layer_and_versions_checkpoint():
     with tempfile.TemporaryDirectory() as directory:
         corpus = Path(directory) / "corpus" / "programacao"

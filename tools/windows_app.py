@@ -328,9 +328,9 @@ class OrganismApp(tk.Tk):
         for _ in range(20):
             try:
                 checkpoint_id = json.loads(current_path.read_text(encoding="utf-8"))["current"]
-                report_path = out_dir / f"report-{checkpoint_id}.json"
-                report = json.loads(report_path.read_text(encoding="utf-8"))
-                return checkpoint_id, int(report["generation"])
+                genome_path = out_dir / "checkpoints" / checkpoint_id / "genome.json"
+                genome = json.loads(genome_path.read_text(encoding="utf-8"))
+                return checkpoint_id, int(genome["generation"])
             except (OSError, KeyError, TypeError, ValueError) as exc:
                 last_error = exc
                 time.sleep(0.25)
