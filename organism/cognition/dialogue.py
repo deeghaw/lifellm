@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 from pathlib import Path
 
@@ -10,19 +9,17 @@ import torch
 from ..knowledge.tokenizer import Tokenizer
 from ..neural.model import OrganismModel
 from ..storage.checkpoints import Genome
-from .grounding import GroundedKnowledge
 
 
 class ChatSession:
-    """Keeps a grounded curriculum index available for repeated chat turns."""
+    """Generates replies directly with the checkpoint model, without canned answers."""
 
-    def __init__(self, checkpoint_id: str, generation: int, root: Path, model, tokenizer, semantic_top1: float):
+    def __init__(self, checkpoint_id: str, generation: int, root: Path, model, tokenizer):
         self.checkpoint_id = checkpoint_id
         self.generation = generation
         self.root = root.resolve()
         self.model = model.eval()
         self.tokenizer = tokenizer
-        self.knowledge = GroundedKnowledge(Path(__file__).resolve().parents[2], model, tokenizer, semantic_top1)
 
     @classmethod
     def load_latest(cls, checkpoint_id: str, root: str | Path = "runs/organism", device: str | None = None):
@@ -52,8 +49,7 @@ class ChatSession:
                     and genome.generation == reported_generation
                     and tokenizer.revision == genome.tokenizer_revision
                 ):
-                    semantic_top1 = float(report_after.get("domains", {}).get("dialogue", {}).get("association_top1", 0.0))
-                    return cls(checkpoint_id, reported_generation, root, model, tokenizer, semantic_top1)
+                    return cls(checkpoint_id, reported_generation, root, model, tokenizer)
                 last_error = RuntimeError("o checkpoint está sendo atualizado pelo treinamento")
             except Exception as exc:
                 last_error = exc
@@ -94,20 +90,10 @@ class ChatSession:
                 repetition_penalty=1.15,
                 stop_ids={eos} if eos is not None else None,
             )
-        text = self.tokenizer.decode(generated).strip()
-        text = re.split(r"\s+Pergunta:", text, maxsplit=1)[0].strip()
-        if text.casefold().startswith("resposta:"):
-            text = text.split(":", 1)[1].strip()
-        return text
+        return self.tokenizer.decode(generated).strip()
 
     def reply(self, history: list[tuple[str, str]], max_new_tokens: int = 96) -> str:
-        generated = self._generate_reply(history, max_new_tokens)
-        if generated:
-            return generated
-        recent_user_turns = [text for role, text in history if role == "user"]
-        if not recent_user_turns:
-            return "Escreva uma pergunta sobre programação, infraestrutura de redes ou o material do currículo."
-        return "(o modelo não gerou texto para esta entrada — aumente max_new_tokens ou treine mais)"
+        return self._generate_reply(history, max_new_tokens)
 
 
 def chat(checkpoint_id: str, message: str, device=None, root="runs/organism") -> str:

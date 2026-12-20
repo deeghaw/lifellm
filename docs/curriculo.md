@@ -2,7 +2,7 @@
 
 ## Ciclo principal: programação e infraestrutura de redes
 
-O treinamento contínuo prioriza as trilhas técnicas em português `programacao` e `infra_redes`, além de prática intensiva de diálogo técnico. Programação e redes recebem peso 1,8 cada; diálogo recebe peso 2,4 para ensinar a responder perguntas em português sobre essas áreas.
+O treinamento contínuo forma compreensão e diálogo desde os primeiros ciclos: as etapas `foundation` (`linguagem`) e `semantics` (`semantica`) abrem o ciclo, as trilhas técnicas em português `programacao` e `infra_redes` recebem peso 1,8 cada e `dialogue` fecha o ciclo com peso 2,8 para manter a conversa fresca no checkpoint.
 
 Os materiais locais em `data/curriculum/programacao/` cobrem fundamentos, Python, engenharia de software e programação de rede. `data/curriculum/infra_redes/` cobre TCP/IP, endereçamento IPv4/IPv6, serviços, operação, segurança defensiva e diagnóstico. As páginas adquiridas ficam em subpastas `fontes/` com metadados e atribuição da URL de origem.
 
@@ -25,7 +25,9 @@ O currículo inclui os domínios de linguagem, diálogo, programação, infraest
 - `semantica`: conceitos, relações e significado.
 - `matematica`: aritmética e operações básicas.
 - `ciencias`: explicações introdutórias de física, biologia e química.
-- `dialogo`: pares pergunta/resposta em JSONL e lições de conversa. `01_dialogo_semantico.md` forma o diálogo dos primeiros ciclos sobre operações de significado — definir por relação, resolver ambiguidade pelo contexto, reformular com sinônimos, comparar sentidos e admitir incerteza — em vez de recitar respostas prontas.
+- `dialogo`: pares pergunta/resposta em JSONL e lições de conversa. `01_dialogo_semantico.md` forma o diálogo sobre operações de significado — definir por relação, resolver ambiguidade pelo contexto, reformular com sinônimos, comparar sentidos e admitir incerteza — e `03_conversa_compreensivel.md` enriquece a base primária com cumprimentos, pedidos de esclarecimento, confirmação, acompanhamento de contexto e explicações simples desde os primeiros ciclos.
+- `linguagem`: além de frases e gramática, `04_perguntas_e_respostas.md` treina palavras interrogativas, respostas curtas e completas, confirmação, negação e reformulação.
+- `semantica`: além das relações entre palavras, `04_compreensao_em_contexto.md` treina referência, inferência, pressuposição e negociação de sentido em diálogo.
 - `raciocinio`: 12.000 exemplos gerados por `tools/generate_reasoning.py` — aritmética contextual, silogismos, analogias semânticas, sinonímia, negação e ordenação.
 - `semantica/gerado/`: ~20 mil exemplos de `tools/generate_curriculum.py` — sinônimos, antônimos, categorias, analogias, definições e hiperônimos.
 - `matematica/gerado/`: ~30 mil exemplos de `tools/generate_curriculum.py` — operações, tabuada, problemas, frações, porcentagem, sequências e comparação.
@@ -39,9 +41,9 @@ python tools/generate_curriculum.py
 python tools/generate_dialogue.py
 ```
 
-O gerador de diálogo produz pares em português com o formato `Pergunta: ... Resposta: ...`, incluindo programação, Python e redes. O modelo continua sendo treinado nesse formato. O ciclo registra a perda de validação do domínio `dialogo`, e a interface mostra esse valor em um cartão separado da avaliação geral. A maturação mantém exemplos de diálogo, programação e redes no replay para não deixar essas habilidades desaparecerem entre ciclos.
+O gerador de diálogo produz pares em português com o formato `Pergunta: ... Resposta: ...`, começando por conversa cotidiana e pedidos de esclarecimento e incluindo programação, Python e redes. O modelo continua sendo treinado nesse formato. O ciclo registra a perda de validação do domínio `dialogo`, e a interface mostra esse valor em um cartão separado da avaliação geral. A maturação mantém exemplos de diálogo, linguagem, semântica, programação e redes no replay para não deixar essas habilidades desaparecerem entre ciclos.
 
-A perda de tokens não mede se uma resposta corresponde ao sentido da pergunta; a UI a identifica como `token loss`. Cada ciclo também alinha representações de perguntas às respostas correspondentes com exemplos negativos em lote e mede `QA top-1` num conjunto de pares reservado para validação. A aba Chat e o notebook geram a resposta diretamente com o modelo do checkpoint atual, no formato `Pergunta:/Resposta:` usado no treinamento, e exibem o texto como saiu — sem fallback nem filtro.
+A perda de tokens não mede se uma resposta corresponde ao sentido da pergunta; a UI a identifica como `token loss`. Cada ciclo também alinha representações de perguntas às respostas correspondentes com exemplos negativos em lote e mede `QA top-1` num conjunto de pares reservado para validação. A aba Chat e o notebook geram a resposta diretamente com o modelo do checkpoint atual, no formato `Pergunta:/Resposta:` usado no treinamento, e exibem o texto como saiu — sem índice de respostas prontas, grounding, fallback ou filtro.
 
 Os arquivos gerados ficam em `data/curriculum/<dominio>/gerado/` (ou `raciocinio/`) e são ignorados pelo git — regenere após um clone limpo.
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 import gc
 import json
+import time
 import torch
 from pathlib import Path
 from ..core.organism import OrganismFactory
@@ -15,8 +16,8 @@ from ..storage.checkpoints import CheckpointStore, Genome
 from ..neural.model import OrganismModel
 
 class Lifecycle:
-    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=None,growth_distill_batches=None,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512):
-        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ShardedReplay.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
+    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=2000,growth_distill_batches=100,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512):
+        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=DEFAULT_CURRICULUM; self.replay=ShardedReplay.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None or int(replay_sample_size)<=0 else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None or int(growth_distill_batches)<=0 else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
         if removed: print(f"[replay] removidos {removed} exemplos de dialogo legado com respostas incorretas",flush=True)
     def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0):
         from ..knowledge.wikidump import DumpFeeder
@@ -70,29 +71,39 @@ class Lifecycle:
         corpus=Corpus(Path(root)); corpus.documents=list(documents)
         return corpus
 
-    def _validation_documents(self,val_entries,tokenizer):
+    def _validation_entries(self,val_entries):
         """Deterministic per-domain subset of the validation archive."""
         by_domain={}
         for entry in sorted(val_entries,key=lambda e:str(e.get("content_digest",""))):
             by_domain.setdefault(str(entry.get("domain","geral")),[]).append(entry)
-        chosen=[entry for domain in sorted(by_domain) for entry in by_domain[domain][:self.eval_docs_per_domain]]
-        return self.replay.materialize(chosen,tokenizer)
+        return [entry for domain in sorted(by_domain) for entry in by_domain[domain][:self.eval_docs_per_domain]]
 
-    def _sample_rehearsal(self,new_documents=(),limit=None,tokenizer=None):
+    def _validation_documents(self,val_entries,tokenizer):
+        return self.replay.materialize(self._validation_entries(val_entries),tokenizer)
+
+    def _sample_rehearsal(self,new_documents=(),limit=None,tokenizer=None,include_validation=True):
         train_entries,val_entries=self.replay.partition()
         val_digests={entry_content_digest(entry) for entry in val_entries}
         new_digests={document.content_digest for document in new_documents if document.content_digest not in val_digests}
         limit=self.replay_sample_size if limit is None else max(1,int(limit))
         if limit is None:
             limit=max(1,len(train_entries))
+        quotas={
+            "dialogo":min(max(1,limit//3),400) if limit>=3 else limit,
+            "programacao":min(limit//6,200),
+            "infra_redes":min(limit//6,200),
+            "linguagem":min(limit//10,100),
+            "semantica":min(limit//10,100),
+        }
         selected_entries=self.replay.sample_entries(
             limit=limit,
-            quotas={"dialogo":min(100,limit//8),"programacao":min(100,limit//8),"infra_redes":min(100,limit//8)},
+            quotas=quotas,
             exclude_digests=val_digests,
             include_digests=new_digests,
         )
         selected=self.replay.materialize(selected_entries,tokenizer)
-        validation_documents=self._validation_documents(val_entries,tokenizer)
+        validation_entries=self._validation_entries(val_entries)
+        validation_documents=self.replay.materialize(validation_entries,tokenizer) if include_validation else []
         selected_ids={document.content_digest for document in selected}
         domain_counts={}
         for document in selected:
@@ -100,7 +111,7 @@ class Lifecycle:
         stats={
             "archive_documents":len(self.replay),
             "training_documents_available":len(train_entries),
-            "validation_documents":len(validation_documents),
+            "validation_documents":len(validation_entries),
             "validation_archive_documents":len(val_entries),
             "replay_documents_selected":len(selected),
             "new_documents_selected":len(selected_ids & new_digests),
@@ -130,6 +141,19 @@ class Lifecycle:
             if capture_routing:
                 routing[domain]=model.moe_routing_metrics()
         return (losses,routing) if capture_routing else losses
+
+    def _train_with_budget(self,trainer,data,budget_steps,max_epochs,batch_size=None):
+        """Train up to budget_steps optimizer updates, preserving old epoch caps for small data."""
+        start_step=trainer.step
+        history=[]
+        for _ in range(max(1,int(max_epochs))):
+            remaining=int(budget_steps)-(trainer.step-start_step)
+            if remaining<=0:
+                break
+            cap=remaining if self.epoch_max_batches is None else min(self.epoch_max_batches,remaining)
+            history.append(trainer.train_epoch(data,batch_size=batch_size or trainer.batch_size,max_batches=cap))
+        loss=sum(history)/len(history) if history else 0.0
+        return loss,trainer.step-start_step
 
     def _growth_quality(self,before,after):
         if not before:
@@ -179,6 +203,7 @@ class Lifecycle:
         except (KeyError,ValueError,RuntimeError,TypeError) as exc:
             print(f"[train] optimizer reiniciado: {exc}",flush=True)
     def cycle(self,parent_id,corpus_paths,steps=100,max_new_vocab=256,max_new_ngrams=64,create_child=True):
+        cycle_started=time.perf_counter()
         parent_model,parent_genome,parent_tokenizer,parent_training=self.store.load_generation(parent_id,self.device)
         paths=list(corpus_paths)
         for feeder,per_cycle,growth in self.feeders:
@@ -223,12 +248,13 @@ class Lifecycle:
         for stage in self.curriculum_stages:
             stage_items=sequences(train_corpus,parent_tokenizer,model.config.max_seq_len,stage.domains,encoded_cache)
             if not stage_items: continue
-            data=SequenceDataset(stage_items,model.config.max_seq_len); history=[]
+            data=SequenceDataset(stage_items,model.config.max_seq_len)
             weight=getattr(stage,"weight",1.0)
-            for _ in range(max(1,int(steps//20*weight))):
-                history.append(trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=self.epoch_max_batches))
+            max_epochs=max(1,int(steps//20*weight))
+            budget_steps=max(1,int(round(steps*weight)))
+            stage_loss,stage_updates=self._train_with_budget(trainer,data,budget_steps,max_epochs)
             trained_domains.update(stage.domains)
-            domain_metrics[stage.name]={"train_loss":sum(history)/len(history),"sequences":len(stage_items)}
+            domain_metrics[stage.name]={"train_loss":stage_loss,"sequences":len(stage_items),"updates":stage_updates}
             if stage.name=="dialogue":
                 holdout_items=sequences(eval_corpus,parent_tokenizer,model.config.max_seq_len,stage.domains,encoded_cache)
                 if holdout_items:
@@ -238,7 +264,7 @@ class Lifecycle:
             stage_log=f"[train:{stage.name}] loss={domain_metrics[stage.name]['train_loss']:.4f}"
             if stage.name=="dialogue": stage_log=f"[train:dialogue] token_loss={domain_metrics[stage.name]['train_loss']:.4f}"
             if "eval_loss" in domain_metrics[stage.name]: stage_log+=f" token_eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}" if stage.name=="dialogue" else f" eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}"
-            print(f"{stage_log} seqs={len(stage_items)}",flush=True)
+            print(f"{stage_log} seqs={len(stage_items)} updates={stage_updates}",flush=True)
         uncovered_domains=sorted({document.domain for document in train_docs}-trained_domains)
         for domain in uncovered_domains:
             domain_docs=[document for document in train_docs if document.domain==domain]
@@ -246,8 +272,8 @@ class Lifecycle:
             domain_items=sequences(domain_corpus,parent_tokenizer,model.config.max_seq_len,cache=encoded_cache)
             if not domain_items: continue
             data=SequenceDataset(domain_items,model.config.max_seq_len)
-            history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=self.epoch_max_batches) for _ in range(max(1,steps//20))]
-            domain_metrics[f"archive:{domain}"]={"train_loss":sum(history)/len(history),"sequences":len(domain_items),"documents":len(domain_docs)}
+            archive_loss,archive_updates=self._train_with_budget(trainer,data,max(1,int(round(steps*0.5))),max(1,steps//20))
+            domain_metrics[f"archive:{domain}"]={"train_loss":archive_loss,"sequences":len(domain_items),"documents":len(domain_docs),"updates":archive_updates}
         grounded=GroundedKnowledge(Path(__file__).resolve().parents[2]); pair_train,pair_eval=grounded.split_semantic_pairs()
         if len(pair_train)>=2 and len(pair_eval)>=2:
             association_loss=trainer.train_semantic_pairs(pair_train,parent_tokenizer,epochs=6,batch_size=min(16,max(2,trainer.batch_size)),max_batches=12)
@@ -259,16 +285,17 @@ class Lifecycle:
         domain_eval=self._evaluate_domains(model,parent_tokenizer,eval_docs)
         print(f"[eval] loss={eval_loss:.4f} params={model.parameter_count()}",flush=True)
         stage_losses=[value["train_loss"] for value in domain_metrics.values() if torch.isfinite(torch.tensor(value.get("train_loss",float("inf"))))]
-        metrics={"stage":"cycle","train_loss":sum(stage_losses)/max(len(stage_losses),1),"eval_loss":eval_loss,"eval_by_domain":domain_eval,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"input_documents":len(new_corpus),"corpus_documents":len(self.replay),"new_documents":len(new_docs),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation,**replay_metrics}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"cycle","metrics":metrics},training_step=trainer.step); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); self._release_memory(); return model,genome,metrics
+        cycle_seconds=round(time.perf_counter()-cycle_started,3)
+        metrics={"stage":"cycle","train_loss":sum(stage_losses)/max(len(stage_losses),1),"eval_loss":eval_loss,"eval_by_domain":domain_eval,"vocab_size":len(parent_tokenizer.vocab),"parameters":model.parameter_count(),"input_documents":len(new_corpus),"corpus_documents":len(self.replay),"new_documents":len(new_docs),"new_tokens":added,"domains":domain_metrics,"generation":genome.generation,"round":genome.generation,"duration_seconds":cycle_seconds,**replay_metrics}; metrics.update(benchmark(model,parent_tokenizer,trainer.device)); genome.metrics.setdefault("history",[]).append(metrics); self.store.save_generation(model,genome,parent_tokenizer,trainer.optimizer,trainer.scheduler,{"stage":"cycle","metrics":metrics},training_step=trainer.step); save_report(self.root/f"report-{genome.organism_id}.json",metrics); self._set_current(genome.organism_id); self._release_memory(); return model,genome,metrics
     def mature(self,parent_id,steps=50):
         model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device)
-        replay_docs,validation_docs,replay_metrics=self._sample_rehearsal(tokenizer=tokenizer)
+        replay_docs,_,replay_metrics=self._sample_rehearsal(tokenizer=tokenizer,include_validation=False)
         corpus=self._corpus(replay_docs,self.root/"replay-train")
         data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len)
         trainer=Trainer(model); self._restore_training(trainer,training,model,model)
-        history=[trainer.train_epoch(data,batch_size=trainer.batch_size,max_batches=self.epoch_max_batches) for _ in range(max(1,steps//20))]
+        maturation_loss,maturation_updates=self._train_with_budget(trainer,data,max(1,int(steps)),max(1,steps//20))
         child=Genome(self._new_id(),genome.organism_id,genome.generation,dict(genome.architecture),tokenizer.revision,genome.datasets.copy(),genome.mutations.copy())
-        metrics={"stage":"mature","maturation_loss":sum(history)/len(history),"parameters":model.parameter_count(),"generation":child.generation,"round":child.generation,**replay_metrics}
+        metrics={"stage":"mature","maturation_loss":maturation_loss,"maturation_updates":maturation_updates,"parameters":model.parameter_count(),"generation":child.generation,"round":child.generation,**replay_metrics}
         grounded=GroundedKnowledge(Path(__file__).resolve().parents[2]); pair_train,pair_eval=grounded.split_semantic_pairs()
         if len(pair_train)>=2 and len(pair_eval)>=2:
             association_loss=trainer.train_semantic_pairs(pair_train,tokenizer,epochs=2,batch_size=min(16,max(2,trainer.batch_size)),max_batches=12); association_eval=trainer.evaluate_semantic_pairs(pair_eval,tokenizer)

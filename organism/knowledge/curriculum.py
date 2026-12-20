@@ -12,16 +12,17 @@ class CurriculumStage:
     description: str
 
 
-# The two technical tracks receive most of the training updates in each cycle.
-# General Portuguese, reasoning, and dialogue remain as supporting skills.
+# Primary language stages come first so basic comprehension is formed early;
+# dialogue closes the cycle with the largest weight, keeping conversation fresh.
+# The two technical tracks keep strong budgets between them.
 DEFAULT_CURRICULUM = [
+    CurriculumStage("foundation", ["linguagem", "ptbr"], 0.9, "vocabulário, gramática, perguntas e respostas simples em português"),
+    CurriculumStage("semantics", ["semantica", "linguagem"], 0.8, "relações, sinônimos, contexto e significado em diálogo"),
+    CurriculumStage("reasoning", ["raciocinio", "matematica", "ciencias"], 0.8, "aritmética contextual, silogismos, analogias e lógica"),
+    CurriculumStage("knowledge", ["wikipedia", "aurora", "fineweb", "ciencias", "semantica"], 0.6, "conhecimento geral como apoio ao foco técnico"),
     CurriculumStage("programacao", ["programacao"], 1.8, "programação em português, Python, algoritmos e engenharia de software"),
     CurriculumStage("infra_redes", ["infra_redes"], 1.8, "redes, protocolos, infraestrutura, operação e segurança defensiva"),
-    CurriculumStage("foundation", ["linguagem", "ptbr"], 0.6, "vocabulário, gramática e frases simples em português"),
-    CurriculumStage("semantics", ["semantica", "linguagem"], 0.6, "relações, sinônimos e significado"),
-    CurriculumStage("reasoning", ["raciocinio", "matematica", "ciencias"], 0.8, "aritmética contextual, silogismos, analogias e lógica"),
-    CurriculumStage("dialogue", ["dialogo"], 2.4, "prática intensiva de conversação em português para programação e redes"),
-    CurriculumStage("knowledge", ["wikipedia", "aurora", "fineweb", "ciencias", "semantica"], 0.6, "conhecimento geral como apoio ao foco técnico"),
+    CurriculumStage("dialogue", ["dialogo"], 2.8, "prática intensiva de conversação compreensível em português"),
 ]
 
 

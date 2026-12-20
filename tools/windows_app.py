@@ -233,7 +233,7 @@ class OrganismApp(tk.Tk):
 
         toolbar = ttk.Frame(panel, style="Panel.TFrame")
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        self.chat_status = tk.StringVar(value="O chat gera a resposta com o modelo do checkpoint atual.")
+        self.chat_status = tk.StringVar(value="O chat gera a resposta diretamente com o modelo do checkpoint, sem filtro nem respostas prontas.")
         ttk.Label(toolbar, textvariable=self.chat_status, style="Panel.TLabel").pack(side="left", fill="x", expand=True)
         self.chat_refresh_button = ttk.Button(toolbar, text="Atualizar modelo", command=self.refresh_chat_model)
         self.chat_refresh_button.pack(side="right")
@@ -525,14 +525,14 @@ class OrganismApp(tk.Tk):
                 elif kind == "metric": self.metric_labels[value[0]].configure(text=value[1])
                 elif kind == "chat_loaded":
                     self.chat_session = value
-                    self.chat_status.set(f"Currículo ancorado · geração {value.generation} · {value.knowledge.summary}")
+                    self.chat_status.set(f"Modelo puro · geração {value.generation} · resposta direta sem filtro")
                     self.chat_send_button.configure(state="normal")
                     self.chat_refresh_button.configure(state="normal")
                 elif kind == "chat_reply":
                     self.chat_session, answer = value
                     self.chat_history.append(("assistant", answer))
                     self._append_chat("ORGANISM", answer or "(sem resposta)", "assistant")
-                    self.chat_status.set(f"Currículo ancorado · geração {self.chat_session.generation} · {self.chat_session.knowledge.summary}")
+                    self.chat_status.set(f"Modelo puro · geração {self.chat_session.generation} · resposta direta sem filtro")
                     self.chat_send_button.configure(state="normal")
                     self.chat_refresh_button.configure(state="normal")
                     self.chat_input.focus_set()

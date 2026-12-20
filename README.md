@@ -63,8 +63,8 @@ Parâmetros úteis:
 
 | Argumento | Função | Padrão |
 |---|---|---:|
-| `--steps` | orçamento de passos por etapa de treino | 100 |
-| `--mature-steps` | passos de maturação sobre replay | 50 |
+| `--steps` | orçamento base de passos por etapa de treino (multiplicado pelo peso do estágio) | 100 |
+| `--mature-steps` | orçamento de passos de maturação sobre replay | 50 |
 | `--grow-every` | crescer a cada N ciclos; 0 desativa | 3 |
 | `--grow-mode` | modo de crescimento: `moe`, `layers`, `experts`, `ffn`, `dmodel` | `moe` |
 | `--grow-delta` | unidades adicionadas em `experts`/`ffn` | 1 |
@@ -73,8 +73,9 @@ Parâmetros úteis:
 | `--max-d-ff` | teto de `d_ff` para crescimento em largura | 8192 |
 | `--max-new-vocab` | limite de palavras adicionadas ao vocabulário por ciclo | 256 |
 | `--max-new-ngrams` | limite de subtermos adicionados por ciclo | 64 |
-| `--replay-sample-size` | documentos de replay por ciclo; vazio usa o arquivo completo | tudo |
-| `--epoch-max-batches` | teto de batches por época de treino; vazio sem teto | sem teto |
+| `--replay-sample-size` | documentos de replay por ciclo; `0` usa o arquivo completo | 2000 |
+| `--growth-distill-batches` | teto de batches na destilação de crescimento; `0` sem teto | 100 |
+| `--epoch-max-batches` | teto adicional de batches por época de treino; vazio sem teto | sem teto |
 | `--eval-docs-per-domain` | documentos de validação por domínio | 512 |
 | `--cycles` | ciclos a executar; se omitido, continua | contínuo |
 | `--epub-per-cycle` / `--epub-growth` | capítulos EPUB e aumento por geração | 1 / 0 |
@@ -85,7 +86,7 @@ Parâmetros úteis:
 
 ## Crescimento incremental e preservação do aprendizado
 
-O fluxo de `develop` mantém versões imutáveis ligadas por parentesco. O replay deduplica conteúdo e não tem limite de entradas por padrão. Cada ciclo percorre todos os documentos de treino arquivados; a partição estável de validação fica fora do gradiente. Não há teto de 2.000 documentos nem corte de batches no treino ou na destilação de crescimento por padrão — `--replay-sample-size` e `--epoch-max-batches` permitem fatiar o custo por ciclo de forma explícita. Os relatórios registram cobertura e quantos documentos antigos e novos entraram no treino. É possível configurar um limite de replay explicitamente ao instanciar `Lifecycle`, mas o CLI usa o arquivo completo por padrão. O tempo de cada ciclo cresce com o tamanho do acervo.
+O fluxo de `develop` mantém versões imutáveis ligadas por parentesco. O replay deduplica conteúdo e não tem limite de entradas por padrão, mas cada ciclo treina no máximo `--replay-sample-size` documentos de treino (2000 por padrão) e a partição estável de validação fica fora do gradiente. Cada estágio recebe um orçamento fixo de atualizações do otimizador (`steps × peso do estágio`), independente do tamanho do acervo, e a maturação também tem orçamento fixo de passos. Os relatórios registram cobertura, atualizações por estágio e quantos documentos antigos e novos entraram no treino. Com os padrões, o custo por ciclo deixa de crescer junto com o replay arquivado e a destilação de crescimento fica limitada a 100 batches; a profundidade e o vocabulário do modelo ainda podem aumentar com o crescimento, mas o trabalho de cada ciclo permanece limitado. Use `--replay-sample-size 0` ou `--growth-distill-batches 0` apenas quando quiser o comportamento sem limite.
 
 O crescimento automático é progressivo e oferece cinco modos via `--grow-mode`:
 
@@ -95,7 +96,7 @@ O crescimento automático é progressivo e oferece cinco modos via `--grow-mode`
 - `ffn`: alarga `d_ff` com unidades ocultas novas iniciadas em zero — preservação exata da função.
 - `dmodel`: duplica `d_model` e `n_heads` por fator `--grow-repeat` (Net2Net por canal). Consumidores dividem pesos por k, produtores replicam saídas e a atenção é duplicada por cabeça, preservando a função; o head é desempilhado (`head_tied=False`) porque os pesos empatados não admitem a transformação exata. Ruído pequeno quebra a simetria entre canais duplicados.
 
-As camadas antigas são copiadas, e as unidades novas começam como identidade para preservar a função do modelo. Uma perda auxiliar balanceia o uso dos experts. O treino de crescimento atualiza apenas os parâmetros novos usando todos os exemplos do replay de treino e destilação do checkpoint pai, sem teto de batches por padrão (`growth_distill_batches` limita quando configurado). O novo checkpoint só vira o atual quando a perda de validação por domínio não piora além da tolerância configurada; nos modos `layers`, `moe` e `ffn` também se exige erro de identidade abaixo de 1e-5. Candidatos rejeitados continuam salvos para auditoria; o checkpoint pai permanece ativo.
+As camadas antigas são copiadas, e as unidades novas começam como identidade para preservar a função do modelo. Uma perda auxiliar balanceia o uso dos experts. O treino de crescimento atualiza apenas os parâmetros novos usando o replay de treino do ciclo e destilação do checkpoint pai, com teto padrão de 100 batches (`--growth-distill-batches`; use `0` para remover o teto). O novo checkpoint só vira o atual quando a perda de validação por domínio não piora além da tolerância configurada; nos modos `layers`, `moe` e `ffn` também se exige erro de identidade abaixo de 1e-5. Candidatos rejeitados continuam salvos para auditoria; o checkpoint pai permanece ativo.
 
 O parâmetro `--grow-every` controla a frequência. Crescimento só é aceito com dados fixos de validação e exemplos de replay. Isso adapta crescimento progressivo, expansão por profundidade e largura, morfismo funcional por identidade e replay para aprendizado contínuo. Não é uma implementação do Progressive Growing of GANs, que foi proposto para GANs e resolução de imagens.
 

@@ -5,13 +5,14 @@ from pathlib import Path
 import pytest
 import torch
 
+from organism.cognition.dialogue import ChatSession
 from organism.core.lifecycle import Lifecycle
 from organism.core.organism import OrganismFactory
 from organism.knowledge.corpus import Corpus, Document
-from organism.knowledge.curriculum import curriculum_paths
+from organism.knowledge.curriculum import DEFAULT_CURRICULUM, curriculum_paths
 from organism.knowledge.tokenizer import Tokenizer
 from organism.learning.replay import ReplayBuffer, ShardedReplay
-from organism.learning.trainer import sequences
+from organism.learning.trainer import SequenceDataset, Trainer, sequences
 from organism.neural.model import OrganismModel
 from organism.storage.checkpoints import CheckpointStore
 
@@ -43,6 +44,19 @@ def test_tokenizer_subword_fallback():
 def test_curriculum_paths():
     paths = curriculum_paths("data/curriculum")
     assert "matematica" in paths and "ciencias" in paths
+
+
+def test_primary_curriculum_enriches_early_dialogue():
+    paths = curriculum_paths("data/curriculum")
+    dialogue_texts = [path.read_text(encoding="utf-8") for path in paths["dialogo"] if path.suffix == ".md"]
+    qa_count = sum(text.count("Pergunta:") for text in dialogue_texts)
+    assert qa_count >= 160
+    assert "03_conversa_compreensivel.md" in {path.name for path in paths["dialogo"]}
+    assert "04_perguntas_e_respostas.md" in {path.name for path in paths["linguagem"]}
+    assert "04_compreensao_em_contexto.md" in {path.name for path in paths["semantica"]}
+    assert DEFAULT_CURRICULUM[0].name == "foundation"
+    assert DEFAULT_CURRICULUM[-1].name == "dialogue"
+    assert DEFAULT_CURRICULUM[-1].weight > DEFAULT_CURRICULUM[-2].weight
 
 
 def test_replay_buffer():
@@ -132,7 +146,33 @@ def test_single_organism_cycle_creates_immutable_child():
         assert child.parent_id == parent_id
         assert lifecycle.current_id() == child.organism_id
         assert lifecycle.store.load_generation(parent_id)[1].organism_id == parent_id
-        assert metrics["replay_documents_selected"] > 0
+        assert 0 < metrics["replay_documents_selected"] <= lifecycle.replay_sample_size
+        for stage in lifecycle.curriculum_stages:
+            stage_metrics = metrics["domains"].get(stage.name)
+            if stage_metrics and stage_metrics.get("sequences"):
+                assert stage_metrics["updates"] <= max(1, int(round(10 * stage.weight)))
+
+
+def test_train_with_budget_caps_optimizer_updates():
+    torch.manual_seed(13)
+    model = OrganismModel(vocab_size=20, d_model=8, n_heads=2, n_layers=1, d_ff=16, max_seq_len=8)
+    trainer = Trainer(model, lr=1e-3, device="cpu")
+    data = SequenceDataset([[1, 2, 3, 4, 5]] * 100, max_length=8)
+    lifecycle = Lifecycle.__new__(Lifecycle)
+    lifecycle.epoch_max_batches = None
+    loss, updates = lifecycle._train_with_budget(trainer, data, budget_steps=3, max_epochs=5)
+    assert updates == 3
+    assert trainer.step == 3
+    assert torch.isfinite(torch.tensor(loss))
+
+
+def test_chat_returns_raw_model_output_without_canned_fallback(tmp_path):
+    model = OrganismModel(vocab_size=20, d_model=8, n_heads=2, n_layers=1, d_ff=16, max_seq_len=16)
+    tokenizer = Tokenizer()
+    session = ChatSession("checkpoint", 1, tmp_path, model, tokenizer)
+    assert not hasattr(session, "knowledge")
+    assert session.reply([("user", "Oi")], max_new_tokens=0) == ""
+    assert session.reply([], max_new_tokens=0) == ""
 
 
 def test_growth_trains_new_layer_and_versions_checkpoint():
