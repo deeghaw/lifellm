@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+
+
+@lru_cache(maxsize=1)
+def drive_root() -> Path | None:
+    """Google Drive montado localmente ou no Colab, se existir."""
+    env = os.environ.get("ORGANISM_DRIVE_ROOT")
+    if env:
+        return Path(env)
+    candidates = [Path("/content/drive/MyDrive")]
+    for letter in "GHIJKLMNOPQRSTUVWXYZABCDEF":
+        candidates.extend((Path(f"{letter}:/Meu Drive"), Path(f"{letter}:/My Drive")))
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def default_output_dir(fallback: str | Path = "runs/organism") -> Path:
+    root = drive_root()
+    return root / "organism" / "runs" if root else Path(fallback)
+
+
+def default_drive_data_dir(*parts: str, fallback: str | Path | None = None) -> Path | None:
+    root = drive_root()
+    if root is None:
+        return Path(fallback) if fallback is not None else None
+    path = root / "organism" / "data"
+    for part in parts:
+        path /= part
+    return path
+
+
+def default_books_dir(fallback: str | Path | None = None) -> Path | None:
+    root = drive_root()
+    if root is not None:
+        return root / "578 Livros"
+    return Path(fallback) if fallback is not None else None
+
+
+def source_key(path: str | Path) -> str:
+    """Chave estável para cursores/índice entre Windows local e Colab."""
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = Path.cwd() / candidate
+    root = drive_root()
+    if root is not None:
+        try:
+            return "drive:" + candidate.relative_to(root).as_posix()
+        except ValueError:
+            pass
+    try:
+        return "repo:" + candidate.relative_to(Path.cwd()).as_posix()
+    except ValueError:
+        pass
+    return candidate.as_posix()

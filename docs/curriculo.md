@@ -230,18 +230,24 @@ O wheel do PyPI (`torch` puro) é CPU-only — use o índice `cu130` (ou `cu128`
 
 ## Colab / Google Drive
 
-Todo o material pesado fica fora do git (`runs/`, `data/` exceto o seed de `data/curriculum/`, `*.epub`, `*.pt`). No Colab, monte o Drive e aponte os caminhos para lá — o progresso sobrevive entre sessões:
+Todo o material pesado fica fora do git (`runs/`, `data/` exceto o seed de `data/curriculum/`, `*.epub`, `*.pt`). No Colab, monte o Drive e aponte os caminhos para lá — o progresso sobrevive entre sessões. No Windows local, o app e o `main.py` detectam o Drive montado (`Meu Drive`/`My Drive`) e usam por padrão a mesma pasta lógica do notebook:
+
+- Colab: `/content/drive/MyDrive/organism/runs`
+- Windows: `G:\Meu Drive\organism\runs` (a letra do Drive pode variar)
+- Livros EPUB: `MyDrive/578 Livros` = `G:\Meu Drive\578 Livros`
 
 ```python
 from google.colab import drive
 drive.mount('/content/drive')
-ROOT='/content/drive/MyDrive/lifellm'
+RUNS_DIR='/content/drive/MyDrive/organism/runs'
 ```
 
 ```powershell
-python main.py develop --data data/curriculum --out /content/drive/MyDrive/lifellm/runs --epub-dir "/content/drive/MyDrive/lifellm/data/578 Livros" --epub-per-cycle 5 --steps 100
+python main.py develop --data data/curriculum --out "G:\Meu Drive\organism\runs" --epub-dir "G:\Meu Drive\578 Livros" --epub-per-cycle 6 --steps 100
 ```
 
 - `--out` controla checkpoints, replay e cursores dos forrageadores (`runs/`).
 - `--epub-dir`, `--hf-dir`, `--wiki-dump` e `--data` aceitam caminhos absolutos — livros, dumps e feeds podem viver no Drive.
+- Cursores e o índice de arquivos usam chaves estáveis (`drive:`/`repo:`), então alternar entre Colab e Windows local continua a mesma linhagem de crescimento.
+- O `TrainingRunLock` é um lock do sistema de arquivos local; o Drive não oferece lock distribuído. Alterne as máquinas — não rode Colab e Windows ao mesmo tempo no mesmo `runs/`.
 - Para trazer o acervo local para o Drive: copie `data/578 Livros` e `data/curriculum` para a mesma estrutura de pastas.

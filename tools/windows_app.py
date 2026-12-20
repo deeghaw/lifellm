@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from organism.core.paths import default_books_dir, default_drive_data_dir, default_output_dir
+
 
 def python_command() -> str:
     executable = Path(sys.executable)
@@ -165,13 +167,13 @@ class OrganismApp(tk.Tk):
         self._section(params, "Parâmetros", 0)
         self._field(params, "Número de ciclos finitos", "cycles", "10", 1, 0)
         self._field(params, "Passos por etapa", "steps", "100", 1, 2)
-        self._field(params, "Passos de maturação", "mature", "50", 2, 0)
-        self._field(params, "Crescer a cada ciclos (0 = desligado)", "grow", "3", 2, 2)
+        self._field(params, "Passos de maturação", "mature", "40", 2, 0)
+        self._field(params, "Crescer a cada ciclos (0 = desligado)", "grow", "4", 2, 2)
         self._field(params, "Máximo de camadas", "max_layers", "64", 3, 0)
         ttk.Label(params, text="O crescimento validado adiciona camadas MoE e testa regressões.", style="Panel.TLabel").grid(row=3, column=2, sticky="w", padx=8)
         self._field(params, "Novas palavras por ciclo", "new_vocab", "256", 4, 0)
         self._field(params, "Novos subtermos por ciclo", "new_ngrams", "64", 4, 2)
-        self._field(params, "Pasta de checkpoints", "out", str(ROOT / "runs" / "organism"), 5, 0, width=46)
+        self._field(params, "Pasta de checkpoints", "out", str(default_output_dir(ROOT / "runs" / "organism")), 5, 0, width=46)
         ttk.Button(params, text="Procurar", command=lambda: self._browse_directory("out", "Escolha a pasta de checkpoints")).grid(row=5, column=3, sticky="w")
 
         actions = ttk.Frame(self.run_tab, style="Panel.TFrame", padding=14)
@@ -239,11 +241,13 @@ class OrganismApp(tk.Tk):
         panel.columnconfigure(1, weight=1)
         panel.columnconfigure(3, weight=1)
         self._section(panel, "Livros EPUB", 0)
-        default_books = ROOT / "data" / "578 Livros"
-        books_dir = str(default_books) if default_books.is_dir() else ""
+        drive_books = default_books_dir()
+        local_books = ROOT / "data" / "578 Livros"
+        default_books = drive_books if drive_books is not None and drive_books.is_dir() else (local_books if local_books.is_dir() else None)
+        books_dir = str(default_books) if default_books else ""
         self._field(panel, "Pasta dos livros", "epub_dir", books_dir, 1, 0, width=34)
         ttk.Button(panel, text="Procurar", command=lambda: self._browse_directory("epub_dir", "Escolha a pasta com arquivos EPUB")).grid(row=1, column=3, sticky="w")
-        self._field(panel, "Capítulos por ciclo", "epub_per", "1", 2, 0)
+        self._field(panel, "Capítulos por ciclo", "epub_per", "6", 2, 0)
         self._field(panel, "Capítulos extras por geração", "epub_growth", "0", 2, 2)
 
         self._section(panel, "Wikipédia por temas", 3)
@@ -256,16 +260,16 @@ class OrganismApp(tk.Tk):
 
         self._section(panel, "Documentação técnica em português", 8)
         self._field(panel, "Páginas oficiais por ciclo", "technical_per", "4", 9, 0)
-        self.technical_enabled = tk.BooleanVar(value=False)
+        self.technical_enabled = tk.BooleanVar(value=True)
         ttk.Checkbutton(panel, text="Adquirir documentação de Python, MDN, NIC.br e CERT.br", variable=self.technical_enabled).grid(row=9, column=2, columnspan=3, sticky="w")
 
         self._section(panel, "Hugging Face Datasets", 10)
-        self._field(panel, "Dataset(s) separados por vírgula", "hf_dataset", "", 11, 0, width=34)
-        self._field(panel, "Configuração", "hf_config", "", 11, 2)
-        self._field(panel, "Campo de título (opcional)", "hf_title", "", 12, 0)
+        self._field(panel, "Dataset(s) separados por vírgula", "hf_dataset", "wikimedia/wikipedia", 11, 0, width=34)
+        self._field(panel, "Configuração", "hf_config", "20231101.pt", 11, 2)
+        self._field(panel, "Campo de título (opcional)", "hf_title", "title", 12, 0)
         self._field(panel, "Textos por ciclo", "hf_per", "20", 12, 2)
-        self._field(panel, "Textos extras por geração", "hf_growth", "0", 13, 0)
-        self._field(panel, "Pasta de cache/corpus", "hf_dir", str(ROOT / "data" / "aurora"), 13, 2, width=34)
+        self._field(panel, "Textos extras por geração", "hf_growth", "2", 13, 0)
+        self._field(panel, "Pasta de cache/corpus", "hf_dir", str(default_drive_data_dir("wikipedia", fallback=ROOT / "data" / "wikipedia")), 13, 2, width=34)
         ttk.Button(panel, text="Procurar", command=lambda: self._browse_directory("hf_dir", "Escolha a pasta do dataset")).grid(row=13, column=4, sticky="w")
 
         ttk.Label(panel, text="Fontes oficiais avançam por cursor e respeitam a taxa de acesso. O texto adquirido fica associado ao domínio de programação ou infraestrutura de redes; os links e metadados da fonte acompanham cada página.", style="Panel.TLabel", wraplength=900).grid(row=14, column=0, columnspan=5, sticky="w", pady=(18, 0))

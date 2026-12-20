@@ -5,6 +5,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from ..core.paths import source_key
+
 _SKIP_TAGS={"script","style","head","title"}
 
 class _TextExtractor(HTMLParser):
@@ -89,7 +91,7 @@ class EpubFeeder:
     """
     def __init__(self,books_dir:Path|str="data/578 Livros",corpus_dir:Path|str="data/livros",work_dir:Path|str="runs/organism/epub_work"):
         self.books_dir=Path(books_dir); self.corpus_dir=Path(corpus_dir); self.corpus_dir.mkdir(parents=True,exist_ok=True)
-        base=Path(work_dir); base.mkdir(parents=True,exist_ok=True); source=str(self.books_dir.resolve())
+        base=Path(work_dir); base.mkdir(parents=True,exist_ok=True); source=source_key(self.books_dir)
         tag=hashlib.sha1(source.encode()).hexdigest()[:10]; marker=base/"source.json"
         if marker.exists() and json.loads(marker.read_text(encoding="utf-8")).get("books")!=source:
             self.work=base/f"books-{tag}"

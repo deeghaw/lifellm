@@ -8,6 +8,7 @@ import os
 import random
 
 from ..knowledge.corpus import Corpus, Document, REPLACED_DIALOGUE_REPLAY_SUFFIXES
+from ..core.paths import source_key
 
 
 def _entry_digest(entry: dict, field_name: str, *parts: str) -> str:
@@ -486,13 +487,13 @@ class ShardedReplay:
             signature = self.file_signature(path)
         except OSError:
             return True
-        return self.file_index.get(str(Path(path))) != signature
+        return self.file_index.get(source_key(path)) != signature
 
     def mark_files(self, paths):
         changed = False
         for path in paths:
             try:
-                self.file_index[str(Path(path))] = self.file_signature(path)
+                self.file_index[source_key(path)] = self.file_signature(path)
                 changed = True
             except OSError:
                 continue

@@ -4,6 +4,8 @@ import hashlib
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from ..core.paths import source_key
+
 DEFAULT_DUMP_URL="https://dumps.wikimedia.org/ptwiki/latest/ptwiki-latest-pages-articles-multistream.xml.bz2"
 USER_AGENT="ORGANISM-Research/0.2 (https://github.com/deeghaw/lifellm)"
 
@@ -78,7 +80,7 @@ class DumpFeeder:
     def __init__(self,dump_path:Path|str,corpus_dir:Path|str,work_dir:Path|str):
         self.corpus_dir=Path(corpus_dir); self.corpus_dir.mkdir(parents=True,exist_ok=True)
         base=Path(work_dir); base.mkdir(parents=True,exist_ok=True)
-        source=Path(dump_path).resolve(); stat=source.stat(); source_info={"dump":str(source),"size":stat.st_size,"mtime_ns":stat.st_mtime_ns}
+        source=Path(dump_path).resolve(); stat=source.stat(); source_info={"dump":source_key(source),"size":stat.st_size}
         self.tag=hashlib.sha1(json.dumps(source_info,sort_keys=True).encode()).hexdigest()[:10]
         marker=base/"source.json"
         if marker.exists():

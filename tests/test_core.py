@@ -197,6 +197,25 @@ def test_genesis_report_allows_chat_checkpoint(tmp_path):
     assert ChatSession.load_latest(genome.organism_id, lifecycle.root).generation == 0
 
 
+def test_source_key_uses_stable_drive_and_repo_keys(tmp_path, monkeypatch):
+    from organism.core import paths as organism_paths
+    drive = tmp_path / "drive"
+    drive_file = drive / "organism" / "data" / "wikipedia" / "feed.txt"
+    drive_file.parent.mkdir(parents=True)
+    drive_file.write_text("drive", encoding="utf-8")
+    monkeypatch.setattr(organism_paths, "drive_root", lambda: drive)
+    assert organism_paths.source_key(drive_file) == "drive:organism/data/wikipedia/feed.txt"
+    assert organism_paths.default_output_dir() == drive / "organism" / "runs"
+
+    repo = tmp_path / "repo"
+    repo_file = repo / "data" / "curriculum" / "sample.md"
+    repo_file.parent.mkdir(parents=True)
+    repo_file.write_text("repo", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(organism_paths, "drive_root", lambda: None)
+    assert organism_paths.source_key(repo_file) == "repo:data/curriculum/sample.md"
+
+
 def test_growth_trains_new_layer_and_versions_checkpoint():
     with tempfile.TemporaryDirectory() as directory:
         corpus = Path(directory) / "corpus" / "programacao"
