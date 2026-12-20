@@ -271,8 +271,10 @@ class OrganismApp(tk.Tk):
         self._field(panel, "Textos extras por geração", "hf_growth", "2", 13, 0)
         self._field(panel, "Pasta de cache/corpus", "hf_dir", str(default_drive_data_dir("wikipedia", fallback=ROOT / "data" / "wikipedia")), 13, 2, width=34)
         ttk.Button(panel, text="Procurar", command=lambda: self._browse_directory("hf_dir", "Escolha a pasta do dataset")).grid(row=13, column=4, sticky="w")
+        token_entry = self._field(panel, "Token Hugging Face (opcional)", "hf_token", os.environ.get("HF_TOKEN", ""), 14, 0, width=34)
+        token_entry.configure(show="•")
 
-        ttk.Label(panel, text="Fontes oficiais avançam por cursor e respeitam a taxa de acesso. O texto adquirido fica associado ao domínio de programação ou infraestrutura de redes; os links e metadados da fonte acompanham cada página.", style="Panel.TLabel", wraplength=900).grid(row=14, column=0, columnspan=5, sticky="w", pady=(18, 0))
+        ttk.Label(panel, text="Fontes oficiais avançam por cursor e respeitam a taxa de acesso. O texto adquirido fica associado ao domínio de programação ou infraestrutura de redes; os links e metadados da fonte acompanham cada página. O token aumenta os limites de download do Hugging Face; se vazio e HF_TOKEN estiver no ambiente, o valor do ambiente é usado.", style="Panel.TLabel", wraplength=900).grid(row=15, column=0, columnspan=5, sticky="w", pady=(18, 0))
 
     def _build_log_tab(self):
         self.log = tk.Text(self.log_tab, bg="#0b1016", fg="#d5e1ed", insertbackground="white", relief="flat", wrap="word", font=("Cascadia Mono", 9), padx=12, pady=10)
@@ -528,6 +530,9 @@ class OrganismApp(tk.Tk):
             try:
                 env = os.environ.copy()
                 env["PYTHONIOENCODING"] = "utf-8"
+                hf_token = self.vars.get("hf_token") and self.vars["hf_token"].get().strip()
+                if hf_token:
+                    env["HF_TOKEN"] = hf_token
                 self.process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 assert self.process.stdout is not None
                 for line in self.process.stdout:
