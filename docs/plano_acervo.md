@@ -11,6 +11,7 @@ Objetivo: depois que as fontes Wikipedia (HF `wikimedia/wikipedia`, dump local e
 | Hugging Face datasets | `knowledge/hfforager.py` | `data/<dir>` / domínio da pasta | qualquer repo parquet |
 | EPUB local | `knowledge/epubforager.py` | `data/livros` / `livros` | acervo finito |
 | Docs técnicas | `knowledge/technicaldocs.py` | `data/curriculum/*/fontes` | lista fixa de fontes |
+| Dicionários de português | `knowledge/technicaldocs.py` | `data/curriculum/linguagem/fontes` | verbetes fixos em dicionários online |
 
 Todos seguem o mesmo contrato: cursor em `runs/<stage>_work/`, grava `feed-XXXXX.txt` + `.metadata.json`, entra no replay com deduplicação por `content_digest` e é cortado em chunks por `sequences()` no treino.
 

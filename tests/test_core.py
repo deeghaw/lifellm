@@ -10,6 +10,7 @@ from organism.core.lifecycle import Lifecycle
 from organism.core.organism import OrganismFactory
 from organism.knowledge.corpus import Corpus, Document
 from organism.knowledge.curriculum import DEFAULT_CURRICULUM, curriculum_paths
+from organism.knowledge.technicaldocs import SOURCES
 from organism.knowledge.tokenizer import Tokenizer
 from organism.learning.replay import ReplayBuffer, ShardedReplay
 from organism.learning.trainer import SequenceDataset, Trainer, sequences
@@ -44,6 +45,14 @@ def test_tokenizer_subword_fallback():
 def test_curriculum_paths():
     paths = curriculum_paths("data/curriculum")
     assert "matematica" in paths and "ciencias" in paths
+
+
+def test_portuguese_dictionary_sources_are_in_curriculum_forager():
+    assert "linguagem" in SOURCES
+    assert len(SOURCES["linguagem"]) >= 3
+    assert any("Priberam" in title for title, _ in SOURCES["linguagem"])
+    assert any("Michaelis" in title for title, _ in SOURCES["linguagem"])
+    assert any("Dicio" in title for title, _ in SOURCES["linguagem"])
 
 
 def test_primary_curriculum_enriches_early_dialogue():

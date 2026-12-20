@@ -12,6 +12,18 @@ from pathlib import Path
 
 
 SOURCES = {
+    "linguagem": [
+        ("Dicionário Priberam - palavra", "https://dicionario.priberam.org/palavra"),
+        ("Dicionário Priberam - linguagem", "https://dicionario.priberam.org/linguagem"),
+        ("Dicionário Priberam - contexto", "https://dicionario.priberam.org/contexto"),
+        ("Dicionário Priberam - aprendizagem", "https://dicionario.priberam.org/aprendizagem"),
+        ("Michaelis - palavra", "https://michaelis.uol.com.br/moderno-portugues/busca/portugues-brasileiro/palavra/"),
+        ("Michaelis - linguagem", "https://michaelis.uol.com.br/moderno-portugues/busca/portugues-brasileiro/linguagem/"),
+        ("Michaelis - contexto", "https://michaelis.uol.com.br/moderno-portugues/busca/portugues-brasileiro/contexto/"),
+        ("Dicio - palavra", "https://www.dicio.com.br/palavra/"),
+        ("Dicio - linguagem", "https://www.dicio.com.br/linguagem/"),
+        ("Dicio - contexto", "https://www.dicio.com.br/contexto/"),
+    ],
     "programacao": [
         ("Tutorial oficial do Python", "https://docs.python.org/pt-br/3/tutorial/"),
         ("Biblioteca socket do Python", "https://docs.python.org/pt-br/3/library/socket.html"),

@@ -22,6 +22,8 @@ O forrageador só baixa páginas de uma lista fixa dessas fontes. Cada arquivo p
 O currículo inclui os domínios de linguagem, diálogo, programação, infraestrutura de redes, semântica, raciocínio, matemática e ciências:
 
 - `linguagem`: frases básicas, vocabulário e gramática simples.
+
+- `linguagem/fontes`: verbetes do Priberam, Michaelis e Dicio obtidos pelo forrageador técnico, com URL de origem e metadados de cada página.
 - `semantica`: conceitos, relações e significado.
 - `matematica`: aritmética e operações básicas.
 - `ciencias`: explicações introdutórias de física, biologia e química.
