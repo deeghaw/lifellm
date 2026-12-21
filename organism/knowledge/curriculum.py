@@ -12,9 +12,9 @@ class CurriculumStage:
     description: str
 
 
-# External web/dataset tracks and removed technical tracks retired in favor of
-# the basic project curriculum and Drive books.
-RETIRED_EXTERNAL_DOMAINS = frozenset({"wikipedia", "aurora", "fineweb"})
+# External web/dataset tracks retired in favor of the Drive books curriculum.
+# "wikipedia" voltou a ser uma fonte ativa via dump XML local (sem API/rate limit).
+RETIRED_EXTERNAL_DOMAINS = frozenset({"aurora", "fineweb"})
 RETIRED_CURRICULUM_DOMAINS = frozenset({"programacao", "infra_redes"})
 RETIRED_DOMAINS = RETIRED_EXTERNAL_DOMAINS | RETIRED_CURRICULUM_DOMAINS
 
@@ -25,6 +25,7 @@ DEFAULT_CURRICULUM = [
     CurriculumStage("foundation", ["linguagem", "ptbr"], 1.0, "vocabulário, gramática, perguntas e respostas simples em português"),
     CurriculumStage("semantics", ["semantica", "linguagem"], 1.2, "relações, sinônimos, contexto e significado em diálogo"),
     CurriculumStage("reasoning", ["raciocinio", "matematica", "ciencias"], 1.0, "aritmética contextual, silogismos, analogias e lógica"),
+    CurriculumStage("knowledge", ["wikipedia"], 1.2, "conhecimento geral absorvido do dump da Wikipédia"),
     CurriculumStage("livros", ["livros"], 2.2, "leitura acelerada do acervo EPUB da pasta do Drive"),
     CurriculumStage("dialogue", ["dialogo"], 2.8, "prática intensiva de conversação compreensível em português"),
 ]

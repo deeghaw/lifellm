@@ -271,6 +271,7 @@ class OrganismApp(tk.Tk):
             "foundation": "Linguagem e fundamentos",
             "semantics": "Semântica e compreensão",
             "reasoning": "Raciocínio, matemática e ciências",
+            "knowledge": "Conhecimento (Wikipédia)",
             "livros": "Livros EPUB (Drive)",
             "dialogue": "Diálogo",
         }
@@ -325,18 +326,27 @@ class OrganismApp(tk.Tk):
         self._field(panel, "Capítulos extras por geração", "epub_growth", "0", 2, 2)
         self._field(panel, "Caracteres por capítulo", "epub_max_chars", "48000", 3, 0)
 
+        self._section(panel, "Wikipédia (dump local, sem limite de requisições)", 4)
+        wiki_dump = ROOT / "data" / "dumps" / "ptwiki-latest-pages-articles-multistream.xml.bz2"
+        self._field(panel, "Dump da Wikipédia (.xml.bz2 ou URL)", "wiki_dump", str(wiki_dump) if wiki_dump.is_file() else "", 5, 0, width=22, columnspan=2)
+        ttk.Button(panel, text="Procurar", command=lambda: self._browse_file("wiki_dump", "Escolha o arquivo de dump da Wikipédia")).grid(row=5, column=3, sticky="e")
+        self._field(panel, "Artigos por ciclo", "wiki_per", "50", 6, 0)
+        self._field(panel, "Artigos extras por geração", "wiki_growth", "0", 6, 2)
+        self._field(panel, "Caracteres por artigo", "wiki_max_chars", "20000", 7, 0)
+
         note = ttk.Label(
             panel,
             text=(
-                "As fontes externas (Wikipédia, Hugging Face e páginas web) foram removidas. "
-                "O forrageador percorre apenas os arquivos .epub da pasta do Drive configurada acima "
-                "(mantendo o cursor persistente entre sessões) junto com o currículo básico local em data/curriculum. "
-                "Para acelerar a absorção, cada ciclo lê mais capítulos, preserva mais texto por capítulo "
-                "e dedica maior peso e cota de replay à etapa de livros."
+                "O forrageador percorre os arquivos .epub da pasta do Drive configurada acima "
+                "(mantendo o cursor persistente entre sessões), o dump local da Wikipédia "
+                "(deixe o campo vazio para desligar; uma URL http também é aceita e o arquivo "
+                "é baixado automaticamente com retomada) e o currículo básico local em data/curriculum. "
+                "Para acelerar a absorção, cada ciclo lê mais capítulos/artigos, preserva mais texto "
+                "e dedica maior peso e cota de replay às etapas de livros e conhecimento."
             ),
             style="Panel.TLabel",
         )
-        note.grid(row=4, column=0, columnspan=4, sticky="w", pady=(14, 0))
+        note.grid(row=8, column=0, columnspan=4, sticky="w", pady=(14, 0))
         self._bind_wrap(panel, note, margin=32)
 
     def _build_log_tab(self):
@@ -493,6 +503,12 @@ class OrganismApp(tk.Tk):
         if path:
             self.vars[name].set(path)
 
+    def _browse_file(self, name: str, title: str):
+        initial = self.vars[name].get() or str(ROOT / "data")
+        path = filedialog.askopenfilename(title=title, initialdir=initial if Path(initial).parent.is_dir() else str(ROOT), filetypes=[("Dump Wikimedia", "*.bz2 *.xml *.gz"), ("Todos os arquivos", "*.*")])
+        if path:
+            self.vars[name].set(path)
+
     def _number(self, name: str, label: str, minimum: int = 0) -> int:
         try:
             value = int(self.vars[name].get())
@@ -533,6 +549,14 @@ class OrganismApp(tk.Tk):
                 "--epub-per-cycle", str(self._number("epub_per", "Capítulos por ciclo", 1)),
                 "--epub-growth", str(self._number("epub_growth", "Capítulos extras")),
                 "--epub-max-chars", str(self._number("epub_max_chars", "Caracteres por capítulo", 500)),
+            ])
+        wiki_dump = self.vars["wiki_dump"].get().strip()
+        if wiki_dump:
+            cmd.extend([
+                "--wiki-dump", wiki_dump,
+                "--wiki-per-cycle", str(self._number("wiki_per", "Artigos por ciclo", 1)),
+                "--wiki-growth", str(self._number("wiki_growth", "Artigos extras")),
+                "--wiki-max-chars", str(self._number("wiki_max_chars", "Caracteres por artigo", 500)),
             ])
         return cmd
 

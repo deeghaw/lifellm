@@ -23,6 +23,9 @@ class Lifecycle:
     def attach_epub(self,books_dir="data/578 Livros",corpus_dir=None,per_cycle=20,growth=0,max_chars=48000):
         from ..knowledge.epubforager import EpubFeeder
         corpus_dir=corpus_dir or Path("data/livros"); feeder=EpubFeeder(books_dir,corpus_dir,self.root/"epub_work",max_chars=max_chars); self.feeders.append((feeder,per_cycle,growth)); return feeder
+    def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0,max_chars=20000):
+        from ..knowledge.wikidump import DumpFeeder
+        corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=DumpFeeder(dump_path,corpus_dir,self.root/"wiki_work",max_chars=max_chars); self.feeders.append((feeder,per_cycle,growth)); return feeder
     def _corpus_files(self,paths):
         """Expand paths to ingestible files, mirroring Corpus.load filters."""
         files=[]
@@ -105,6 +108,7 @@ class Lifecycle:
             "linguagem":min(limit//10,200),
             "semantica":min(limit//10,200),
             "raciocinio":min(limit//10,200),
+            "wikipedia":min(limit//6,300),
             "matematica":min(limit//30,60),
             "ciencias":min(limit//30,60),
         }

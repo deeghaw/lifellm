@@ -46,18 +46,18 @@ def test_curriculum_paths():
     assert "matematica" in paths and "ciencias" in paths
 
 
-def test_curriculum_excludes_external_sources_and_prioritizes_livros():
+def test_curriculum_prioritizes_livros_and_wikipedia_dump():
     names = [stage.name for stage in DEFAULT_CURRICULUM]
     domains = {domain for stage in DEFAULT_CURRICULUM for domain in stage.domains}
-    assert "knowledge" not in names
+    assert "knowledge" in names
     assert "programacao" not in names
     assert "infra_redes" not in names
     assert "livros" in names
     assert domains.isdisjoint(RETIRED_DOMAINS)
     livros_stage = next(stage for stage in DEFAULT_CURRICULUM if stage.name == "livros")
     assert livros_stage.weight >= 1.5
-    for removed in ("hfforager", "technicaldocs", "topicforager", "wikidump", "wikipedia"):
-        assert not (Path("organism/knowledge") / f"{removed}.py").exists()
+    assert (Path("organism/knowledge") / "wikidump.py").exists()
+    assert "wikipedia" not in RETIRED_EXTERNAL_DOMAINS
     assert not (Path("data/curriculum/programacao/00_fundamentos.md")).exists()
     assert not (Path("data/curriculum/infra_redes/00_fundamentos_de_rede.md")).exists()
 
@@ -66,7 +66,7 @@ def test_rehearsal_filters_retired_external_domains_and_includes_livros(tmp_path
     lifecycle = Lifecycle(tmp_path / "runs", replay_sample_size=20)
     tokenizer = Tokenizer()
     docs = [
-        Document(f"artigo externo wikipedia numero {i} sobre assunto variado", f"wiki_{i}.txt", "wikipedia")
+        Document(f"artigo externo aurora numero {i} sobre assunto variado", f"aurora_{i}.txt", "aurora")
         for i in range(40)
     ]
     docs.extend(
@@ -95,7 +95,7 @@ def test_rehearsal_filters_retired_external_domains_and_includes_livros(tmp_path
     assert stats["training_documents_available"] <= 10
 
 
-def test_windows_app_command_has_no_external_sources_and_fits_low_res():
+def test_windows_app_command_fits_low_res():
     import tkinter as tk
     from tools.windows_app import OrganismApp
 
@@ -117,7 +117,7 @@ def test_windows_app_command_has_no_external_sources_and_fits_low_res():
                 assert btn.winfo_rooty() >= app.winfo_rooty()
                 assert btn.winfo_rootx() + btn.winfo_width() <= win_right
                 assert btn.winfo_rooty() + btn.winfo_height() <= win_bottom
-        assert "knowledge" not in app.curriculum_labels
+        assert "knowledge" in app.curriculum_labels
         assert "programacao" not in app.curriculum_labels
         assert "infra_redes" not in app.curriculum_labels
         app.vars["epub_dir"].set(str(Path("data/curriculum")))
