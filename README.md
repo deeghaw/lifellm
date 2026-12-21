@@ -6,10 +6,9 @@ Plataforma experimental em Python e PyTorch para adquirir textos, treinar um mod
 
 Na pasta do projeto, abra **Abrir ORGANISM.bat**. O aplicativo desktop permite:
 
-- escolher uma ou mais pastas de corpus e ajustar os parâmetros do treino;
-- coletar artigos da Wikipédia em português por temas e, opcionalmente, processar um dump local;
-- ler capítulos de livros EPUB e consumir datasets do Hugging Face;
-- gerar o currículo, baixar o dump da Wikipédia e iniciar o treinamento;
+- escolher uma ou mais pastas de currículo e ajustar os parâmetros do treino;
+- ler capítulos de livros EPUB diretamente da pasta do Drive;
+- gerar o currículo básico do projeto e iniciar o treinamento;
 - conversar em uma aba Chat com a geração mais recente salva;
 - acompanhar aquisição, geração, perda de avaliação e saída dos scripts ao vivo;
 - pedir parada segura depois que o ciclo atual salvar o checkpoint.
@@ -29,14 +28,10 @@ Para usar uma GPU NVIDIA, instale a versão de PyTorch com CUDA compatível com 
 
 ## Fontes de conteúdo
 
-- **Currículo local:** `data/curriculum`, com trilhas principais de programação em Python e infraestrutura de redes, apoiadas por linguagem, semântica, matemática, ciências e diálogo.
-- **Documentação técnica:** quatro páginas por ciclo, alternando entre Python, MDN, NIC.br/IPv6.br e CERT.br. Os arquivos mantêm atribuição, metadados e cursores; consulte os termos publicados por cada fonte.
-- **Wikipédia por temas:** o app prioriza programação, Linux, redes, TCP/IP, IPv6, DNS, roteamento e segurança de redes. Os artigos são baixados em lotes durante os ciclos. O coletor limita a frequência das chamadas, envia um identificador do projeto, respeita `Retry-After` e retoma o artigo após uma falha temporária.
-- **Dump da Wikipédia:** o botão do aplicativo baixa o dump em `data/dumps`. Selecione o arquivo `.bz2` no painel de fontes para liberar artigos por ciclo.
-- **Livros EPUB:** selecione a pasta do acervo. O leitor percorre capítulos e retoma o cursor salvo.
-- **Hugging Face Datasets:** informe um ou mais identificadores separados por vírgula, configuração opcional e campo de título. Os shards Parquet são lidos em lotes.
+- **Currículo básico local:** `data/curriculum`, com trilhas de linguagem, semântica, raciocínio, matemática, ciências e diálogo.
+- **Livros EPUB (pasta do Drive):** selecione a pasta do acervo (por padrão `G:\Meu Drive\578 Livros` quando o Drive está montado). O forrageador percorre capítulos com cursor persistente, usando 20 capítulos por ciclo e até 48.000 caracteres por capítulo por padrão.
 
-Os conectores gravam o conteúdo em `data/` e o estado de aquisição em `runs/organism/`. Os arquivos locais e checkpoints ficam fora do git.
+As fontes externas (Wikipédia, dump, Hugging Face e raspagem web) foram removidas para manter o forrageador focado no material da pasta do Drive e no currículo básico do projeto. Os conectores gravam o conteúdo em `data/` e o estado de aquisição em `runs/organism/`. Os arquivos locais e checkpoints ficam fora do git.
 O comando de treino mantém um bloqueio por pasta de saída para impedir que dois processos escrevam no mesmo checkpoint ao mesmo tempo.
 
 ## Linha de comando
@@ -49,10 +44,10 @@ python tools\generate_curriculum.py
 python tools\generate_dialogue.py
 ```
 
-Treine com o currículo e temas da Wikipédia (o exemplo inclui a biblioteca EPUB opcional):
+Treine com o currículo e a biblioteca EPUB da pasta do Drive:
 
 ```powershell
-python main.py develop --data data\curriculum --epub-dir "data\578 Livros" --epub-per-cycle 1 --wiki-topics "programação em Python" "redes de computadores" "IPv6" "DNS" --wiki-topic-per-cycle 4 --technical-per-cycle 4 --steps 100 --cycles 10
+python main.py develop --data data\curriculum --epub-dir "data\578 Livros" --epub-per-cycle 20 --epub-max-chars 48000 --steps 100 --cycles 10
 ```
 
 Use `--cycles` omitido para continuar até interrupção. O aplicativo oferece a opção de parada segura entre ciclos. Para retomar, execute o mesmo comando; os checkpoints, cursores e replay são persistidos.
@@ -78,10 +73,7 @@ Parâmetros úteis:
 | `--epoch-max-batches` | teto adicional de batches por época de treino; vazio sem teto | sem teto |
 | `--eval-docs-per-domain` | documentos de validação por domínio | 512 |
 | `--cycles` | ciclos a executar; se omitido, continua | contínuo |
-| `--epub-per-cycle` / `--epub-growth` | capítulos EPUB e aumento por geração | 1 / 0 |
-| `--wiki-topics` / `--wiki-topic-per-cycle` | consultas e artigos por ciclo | — / 4 |
-| `--technical-per-cycle` | páginas oficiais de programação e redes por ciclo | 4 |
-| `--hf-dataset` / `--hf-per-cycle` | datasets HF e itens por ciclo por fonte | — / 20 |
+| `--epub-per-cycle` / `--epub-growth` / `--epub-max-chars` | capítulos EPUB, aumento por geração e caracteres por capítulo | 20 / 0 / 48000 |
 | `--out` | diretório de checkpoints, replay e estado | `runs/organism` |
 
 ## Crescimento incremental e preservação do aprendizado

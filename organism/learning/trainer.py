@@ -49,7 +49,7 @@ class Trainer:
         self.amp_dtype=torch.bfloat16 if supports_bf16 and os.environ.get("ORGANISM_FP16","0")!="1" else torch.float16
         self.use_scaler=self.use_amp and self.amp_dtype==torch.float16
         self.scaler=torch.amp.GradScaler("cuda",enabled=self.use_scaler)
-        self.batch_size=16 if self.device=="cuda" else 8
+        self.batch_size=32 if self.device=="cuda" else 8
         optimizer_args={"lr":lr,"weight_decay":0.01}
         if self.device=="cuda": optimizer_args["fused"]=True
         try: self.optimizer=torch.optim.AdamW(model.parameters(),**optimizer_args)

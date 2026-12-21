@@ -124,7 +124,7 @@ class GroundedKnowledge:
     def _load_questions(self) -> list[Evidence]:
         base = self.project_root / "data" / "curriculum"
         pairs: list[Evidence] = []
-        for domain in ("dialogo", "programacao", "infra_redes"):
+        for domain in ("dialogo",):
             folder = base / domain
             if not folder.is_dir():
                 continue
@@ -161,44 +161,7 @@ class GroundedKnowledge:
                 GroundedKnowledge._add_pair(target, match.group(1), answer, title)
 
     def _load_passages(self) -> list[Evidence]:
-        base = self.project_root / "data" / "curriculum"
-        passages: list[Evidence] = []
-        for domain in ("programacao", "infra_redes"):
-            folder = base / domain
-            if not folder.is_dir():
-                continue
-            for path in sorted(folder.rglob("*")):
-                if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
-                    continue
-                raw = path.read_text(encoding="utf-8", errors="ignore")
-                title = path.stem.replace("_", " ")
-                url = ""
-                metadata_path = path.with_suffix(".metadata.json")
-                if metadata_path.is_file():
-                    try:
-                        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                        title = metadata.get("title") or title
-                        url = metadata.get("url") or ""
-                    except (json.JSONDecodeError, OSError):
-                        pass
-                else:
-                    title_match = re.search(r"(?m)^Fonte:\s*(.+)$", raw)
-                    url_match = re.search(r"(?m)^URL:\s*(\S+)\s*$", raw)
-                    if title_match:
-                        title = title_match.group(1).strip()
-                    if url_match:
-                        url = url_match.group(1).strip()
-
-                raw = re.sub(r"(?m)^#{1,6}\s*", "", raw)
-                raw = re.sub(r"(?m)^(?:Fonte|URL):.*$", "", raw)
-                raw = re.sub(r"`([^`]+)`", r"\1", raw)
-                candidates = re.split(r"(?<=[.!?])\s+(?=[A-ZÀ-Þ0-9`])|\n+", raw)
-                for candidate in candidates:
-                    text = " ".join(candidate.split()).strip(" -*\t\r\n")
-                    terms = _terms(text)
-                    if len(terms) >= 7 and 60 <= len(text) <= 700:
-                        passages.append(Evidence(terms, text, title=title, url=url))
-        return passages
+        return []
 
     @staticmethod
     def _rank(query: str, evidence: list[Evidence]) -> Match | None:

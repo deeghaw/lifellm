@@ -9,8 +9,7 @@ from organism.cognition.dialogue import ChatSession
 from organism.core.lifecycle import Lifecycle
 from organism.core.organism import OrganismFactory
 from organism.knowledge.corpus import Corpus, Document
-from organism.knowledge.curriculum import DEFAULT_CURRICULUM, curriculum_paths
-from organism.knowledge.technicaldocs import SOURCES
+from organism.knowledge.curriculum import DEFAULT_CURRICULUM, RETIRED_DOMAINS, RETIRED_EXTERNAL_DOMAINS, curriculum_paths
 from organism.knowledge.tokenizer import Tokenizer
 from organism.learning.replay import ReplayBuffer, ShardedReplay
 from organism.learning.trainer import SequenceDataset, Trainer, sequences
@@ -47,12 +46,87 @@ def test_curriculum_paths():
     assert "matematica" in paths and "ciencias" in paths
 
 
-def test_portuguese_dictionary_sources_are_in_curriculum_forager():
-    assert "linguagem" in SOURCES
-    assert len(SOURCES["linguagem"]) >= 3
-    assert any("Priberam" in title for title, _ in SOURCES["linguagem"])
-    assert any("Michaelis" in title for title, _ in SOURCES["linguagem"])
-    assert any("Dicio" in title for title, _ in SOURCES["linguagem"])
+def test_curriculum_excludes_external_sources_and_prioritizes_livros():
+    names = [stage.name for stage in DEFAULT_CURRICULUM]
+    domains = {domain for stage in DEFAULT_CURRICULUM for domain in stage.domains}
+    assert "knowledge" not in names
+    assert "programacao" not in names
+    assert "infra_redes" not in names
+    assert "livros" in names
+    assert domains.isdisjoint(RETIRED_DOMAINS)
+    livros_stage = next(stage for stage in DEFAULT_CURRICULUM if stage.name == "livros")
+    assert livros_stage.weight >= 1.5
+    for removed in ("hfforager", "technicaldocs", "topicforager", "wikidump", "wikipedia"):
+        assert not (Path("organism/knowledge") / f"{removed}.py").exists()
+    assert not (Path("data/curriculum/programacao/00_fundamentos.md")).exists()
+    assert not (Path("data/curriculum/infra_redes/00_fundamentos_de_rede.md")).exists()
+
+
+def test_rehearsal_filters_retired_external_domains_and_includes_livros(tmp_path):
+    lifecycle = Lifecycle(tmp_path / "runs", replay_sample_size=20)
+    tokenizer = Tokenizer()
+    docs = [
+        Document(f"artigo externo wikipedia numero {i} sobre assunto variado", f"wiki_{i}.txt", "wikipedia")
+        for i in range(40)
+    ]
+    docs.extend(
+        Document(f"documento tecnico programacao numero {i} retirado do curriculo", f"prog_{i}.txt", "programacao")
+        for i in range(10)
+    )
+    docs.extend(
+        Document(f"documento tecnico infra numero {i} retirado do curriculo", f"infra_{i}.txt", "infra_redes")
+        for i in range(10)
+    )
+    docs.extend(
+        Document(f"capitulo de livro do drive numero {i} com conteudo novo", f"livro_{i}.txt", "livros")
+        for i in range(6)
+    )
+    docs.extend(
+        Document(f"exemplo de dialogo numero {i} em portugues claro", f"diag_{i}.txt", "dialogo")
+        for i in range(4)
+    )
+    corpus = Corpus(tmp_path)
+    corpus.documents = docs
+    lifecycle.replay.add(corpus, "cycle", tokenizer)
+    train_docs, val_docs, stats = lifecycle._sample_rehearsal(new_documents=docs[-10:], tokenizer=tokenizer)
+    assert all(doc.domain not in RETIRED_DOMAINS for doc in train_docs)
+    assert all(doc.domain not in RETIRED_DOMAINS for doc in val_docs)
+    assert stats["replay_domain_counts"].get("livros", 0) >= 1
+    assert stats["training_documents_available"] <= 10
+
+
+def test_windows_app_command_has_no_external_sources_and_fits_low_res():
+    import tkinter as tk
+    from tools.windows_app import OrganismApp
+
+    try:
+        app = OrganismApp()
+    except tk.TclError:
+        pytest.skip("Sem display grafico para testar Tkinter")
+    try:
+        for size in ("680x460", "800x600", "1040x740"):
+            app.geometry(size)
+            app.update()
+            win_right = app.winfo_rootx() + app.winfo_width()
+            win_bottom = app.winfo_rooty() + app.winfo_height()
+            for btn in (app.continuous_button, app.run_button, app.stop_button):
+                assert btn.winfo_ismapped()
+                assert btn.winfo_width() >= btn.winfo_reqwidth() - 1
+                assert btn.winfo_height() >= btn.winfo_reqheight() - 1
+                assert btn.winfo_rootx() >= app.winfo_rootx()
+                assert btn.winfo_rooty() >= app.winfo_rooty()
+                assert btn.winfo_rootx() + btn.winfo_width() <= win_right
+                assert btn.winfo_rooty() + btn.winfo_height() <= win_bottom
+        assert "knowledge" not in app.curriculum_labels
+        assert "programacao" not in app.curriculum_labels
+        assert "infra_redes" not in app.curriculum_labels
+        app.vars["epub_dir"].set(str(Path("data/curriculum")))
+        cmd = app._build_command(continuous=False)
+        for flag in ("--hf-dataset", "--wiki-dump", "--wiki-topics", "--technical-per-cycle", "--no-technical-sources"):
+            assert flag not in cmd
+        assert "--epub-dir" in cmd and "--epub-per-cycle" in cmd and "--epub-max-chars" in cmd
+    finally:
+        app.destroy()
 
 
 def test_primary_curriculum_enriches_early_dialogue():
@@ -218,10 +292,10 @@ def test_source_key_uses_stable_drive_and_repo_keys(tmp_path, monkeypatch):
 
 def test_growth_trains_new_layer_and_versions_checkpoint():
     with tempfile.TemporaryDirectory() as directory:
-        corpus = Path(directory) / "corpus" / "programacao"
+        corpus = Path(directory) / "corpus" / "linguagem"
         corpus.mkdir(parents=True)
         paragraphs = [
-            f"Documento tecnico numero {i} explica uma regra de programacao e seus efeitos."
+            f"Documento de linguagem numero {i} explica uma frase simples e seus efeitos."
             for i in range(24)
         ]
         (corpus / "samples.md").write_text("\n\n".join(paragraphs), encoding="utf-8")
@@ -246,7 +320,7 @@ def test_growth_trains_new_layer_and_versions_checkpoint():
         assert result["identity_max_abs_error"] <= 1e-5
         assert result["distillation"]["batches"] == 1
         assert result["growth_mode"] == "moe"
-        assert result["expert_routing"]["programacao"]["1"]["active_experts"] >= 2
+        assert result["expert_routing"]["linguagem"]["1"]["active_experts"] >= 2
         assert grown.config.n_layers == 2
         assert grown.config.moe_layers == (1,)
         assert grown.parameter_count() > parent.parameter_count()
@@ -265,15 +339,15 @@ def test_growth_trains_new_layer_and_versions_checkpoint():
 def test_growth_gate_rejects_domain_regression():
     with tempfile.TemporaryDirectory() as directory:
         lifecycle = Lifecycle(directory, growth_tolerance=0.05)
-        accepted, reason = lifecycle._growth_quality({"programacao": 1.0}, {"programacao": 1.2})
-        assert not accepted and "programacao" in reason
+        accepted, reason = lifecycle._growth_quality({"linguagem": 1.0}, {"linguagem": 1.2})
+        assert not accepted and "linguagem" in reason
 
 
 def test_rejected_growth_keeps_parent_current_and_candidate_auditable():
     with tempfile.TemporaryDirectory() as directory:
-        corpus = Path(directory) / "corpus" / "programacao"
+        corpus = Path(directory) / "corpus" / "linguagem"
         corpus.mkdir(parents=True)
-        paragraphs = [f"Material de teste {i} explica conceitos de programacao com exemplos." for i in range(12)]
+        paragraphs = [f"Material de teste {i} explica conceitos de linguagem com exemplos." for i in range(12)]
         (corpus / "samples.md").write_text("\n\n".join(paragraphs), encoding="utf-8")
         lifecycle = Lifecycle(
             Path(directory) / "runs",
@@ -284,7 +358,7 @@ def test_rejected_growth_keeps_parent_current_and_candidate_auditable():
         )
         _, parent, _ = lifecycle.genesis([corpus.parent])
         def evaluate_domains(model, tokenizer, documents, max_batches=40, capture_routing=False):
-            losses={"programacao":1.0 if model.config.n_layers==1 else 1.2}
+            losses={"linguagem":1.0 if model.config.n_layers==1 else 1.2}
             return (losses,{}) if capture_routing else losses
         lifecycle._evaluate_domains = evaluate_domains
         _, returned_genome, _ = lifecycle.grow_current({"mode": "moe", "delta": 1})
@@ -297,7 +371,7 @@ def test_rejected_growth_keeps_parent_current_and_candidate_auditable():
 
 def _tiny_corpus(texts):
     corpus = Corpus(Path("data/knowledge"))
-    corpus.documents = [Document(text, "amostras.txt", "programacao") for text in texts]
+    corpus.documents = [Document(text, "amostras.txt", "linguagem") for text in texts]
     return corpus
 
 

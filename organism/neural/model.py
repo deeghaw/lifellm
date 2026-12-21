@@ -42,10 +42,11 @@ class SparseMixtureOfExperts(nn.Module):
         self._routing_token_count=0
 
     def routing_metrics(self):
-        if not self._routing_token_count:
+        count=float(self._routing_token_count.item()) if isinstance(self._routing_token_count,torch.Tensor) else float(self._routing_token_count)
+        if count<=0.0 or self._routing_load_sum is None:
             return None
-        load=(self._routing_load_sum/self._routing_token_count).detach().cpu()
-        probability=(self._routing_probability_sum/self._routing_token_count).detach().cpu()
+        load=(self._routing_load_sum/count).detach().cpu()
+        probability=(self._routing_probability_sum/count).detach().cpu()
         return {
             "expert_load":[float(value) for value in load],
             "router_probability":[float(value) for value in probability],
@@ -54,39 +55,49 @@ class SparseMixtureOfExperts(nn.Module):
 
     def forward(self,x,token_mask=None,calculate_auxiliary_loss=True):
         flat=x.reshape(-1,x.shape[-1])
-        router_logits=self.router(flat).float()
+        router_logits=mlp_logits=self.router(flat).float()
         if self.logit_boost:
             count,value=self.logit_boost
+            router_logits=mlp_logits.clone()
             router_logits[..., -count:]=router_logits[..., -count:]+value
         probabilities=F.softmax(router_logits,dim=-1)
         top_probabilities,top_indices=probabilities.topk(self.top_k,dim=-1)
         top_probabilities=top_probabilities/top_probabilities.sum(dim=-1,keepdim=True).clamp_min(1e-9)
-        output=torch.zeros_like(flat)
-        for expert_index,expert in enumerate(self.experts):
-            token_indices,slot_indices=torch.where(top_indices==expert_index)
-            if token_indices.numel()==0:
-                continue
-            expert_output=expert(flat.index_select(0,token_indices))
-            weights=top_probabilities[token_indices,slot_indices].to(expert_output.dtype).unsqueeze(-1)
-            output.index_add_(0,token_indices,(expert_output*weights).to(output.dtype))
+        route_weights=torch.zeros_like(probabilities)
+        route_weights.scatter_add_(1,top_indices,top_probabilities)
+        # Batched expert evaluation avoids data-dependent torch.where GPU->CPU syncs.
+        compute_dtype=torch.get_autocast_dtype("cuda") if (flat.is_cuda and torch.is_autocast_enabled("cuda")) else flat.dtype
+        inputs=flat.to(compute_dtype)
+        w1=torch.stack([expert[0].weight for expert in self.experts]).to(compute_dtype)
+        b1=torch.stack([expert[0].bias for expert in self.experts]).to(compute_dtype)
+        w2=torch.stack([expert[2].weight for expert in self.experts]).to(compute_dtype)
+        b2=torch.stack([expert[2].bias for expert in self.experts]).to(compute_dtype)
+        hidden=F.gelu(torch.matmul(inputs,w1.transpose(-1,-2))+b1.unsqueeze(1))
+        expert_out=torch.bmm(hidden,w2.transpose(-1,-2))+b2.unsqueeze(1)
+        output=(expert_out*route_weights.T.to(compute_dtype).unsqueeze(-1)).sum(dim=0).to(flat.dtype)
 
-        valid=token_mask.reshape(-1).bool() if token_mask is not None else torch.ones(flat.shape[0],dtype=torch.bool,device=flat.device)
-        valid_probabilities=probabilities[valid]
-        valid_indices=top_indices[valid]
-        valid_count=valid_indices.shape[0]
         auxiliary_loss=probabilities.sum()*0.0
-        if valid_count:
-            load=F.one_hot(valid_indices,num_classes=self.num_experts).float().sum(dim=(0,1))/(valid_count*self.top_k)
-            importance=valid_probabilities.mean(dim=0)
-            if calculate_auxiliary_loss:
-                auxiliary_loss=self.num_experts*(load.detach()*importance).sum()
-            with torch.no_grad():
-                if self._routing_load_sum is None:
-                    self._routing_load_sum=torch.zeros_like(load)
-                    self._routing_probability_sum=torch.zeros_like(importance)
-                self._routing_load_sum.add_(load*valid_count)
-                self._routing_probability_sum.add_(importance*valid_count)
-                self._routing_token_count+=valid_count
+        one_hot=F.one_hot(top_indices,num_classes=self.num_experts).to(probabilities.dtype)
+        if token_mask is not None:
+            valid_f=token_mask.reshape(-1).to(probabilities.dtype)
+            n_valid=valid_f.sum()
+            denom=n_valid.clamp_min(1.0)
+            importance=(probabilities*valid_f.unsqueeze(-1)).sum(dim=0)/denom
+            load=(one_hot*valid_f.view(-1,1,1)).sum(dim=(0,1))/(denom*self.top_k)
+        else:
+            n_valid=torch.tensor(float(flat.shape[0]),dtype=probabilities.dtype,device=flat.device)
+            importance=probabilities.mean(dim=0)
+            load=one_hot.sum(dim=(0,1))/(max(flat.shape[0],1)*self.top_k)
+        if calculate_auxiliary_loss:
+            auxiliary_loss=self.num_experts*(load.detach()*importance).sum()
+        with torch.no_grad():
+            if self._routing_load_sum is None:
+                self._routing_load_sum=torch.zeros_like(load)
+                self._routing_probability_sum=torch.zeros_like(importance)
+                self._routing_token_count=torch.zeros((),dtype=torch.float32,device=flat.device)
+            self._routing_load_sum.add_(load*n_valid)
+            self._routing_probability_sum.add_(importance*n_valid)
+            self._routing_token_count.add_(n_valid)
         return output.reshape_as(x),auxiliary_loss
 
 class Block(nn.Module):
@@ -135,10 +146,9 @@ class OrganismModel(nn.Module):
         return {str(index):block.mlp.routing_metrics() for index,block in enumerate(self.blocks) if isinstance(block.mlp,SparseMixtureOfExperts) and block.mlp.routing_metrics() is not None}
     def forward(self,idx,targets=None,include_auxiliary_loss=True):
         b,t=idx.shape; pos=torch.arange(t,device=idx.device).unsqueeze(0); x=self.embed(idx)+self.pos(pos)
-        mask=torch.triu(torch.full((t,t),float('-inf'),device=idx.device),diagonal=1)[None,None]
         token_mask=targets.ne(0) if targets is not None else None; auxiliary_losses=[]
         for block in self.blocks:
-            x,auxiliary_loss=block(x,mask,token_mask,include_auxiliary_loss and targets is not None)
+            x,auxiliary_loss=block(x,None,token_mask,include_auxiliary_loss and targets is not None)
             if auxiliary_loss is not None: auxiliary_losses.append(auxiliary_loss)
         logits=self.head(self.ln_f(x)); loss=F.cross_entropy(logits.view(-1,logits.size(-1)),targets.view(-1),ignore_index=0) if targets is not None else None
         if loss is not None and include_auxiliary_loss and auxiliary_losses:

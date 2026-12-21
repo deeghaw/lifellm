@@ -7,7 +7,7 @@ import torch
 from pathlib import Path
 from ..core.organism import OrganismFactory
 from ..knowledge.corpus import Corpus, is_legacy_dialogue_source
-from ..knowledge.curriculum import ordered_curriculum
+from ..knowledge.curriculum import RETIRED_DOMAINS, ordered_curriculum
 from ..cognition.grounding import GroundedKnowledge
 from ..knowledge.tokenizer import Tokenizer
 from ..learning.replay import ReplayBuffer, ShardedReplay, entry_content_digest
@@ -20,21 +20,9 @@ class Lifecycle:
     def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=2000,growth_distill_batches=100,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512,curriculum_order=None):
         self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=ordered_curriculum(curriculum_order); self.replay=ShardedReplay.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None or int(replay_sample_size)<=0 else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None or int(growth_distill_batches)<=0 else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
         if removed: print(f"[replay] removidos {removed} exemplos de dialogo legado com respostas incorretas",flush=True)
-    def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0):
-        from ..knowledge.wikidump import DumpFeeder
-        corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=DumpFeeder(dump_path,corpus_dir,self.root/"wiki_work"); self.feeders.append((feeder,per_cycle,growth)); return feeder
-    def attach_epub(self,books_dir="data/578 Livros",corpus_dir=None,per_cycle=5,growth=0):
+    def attach_epub(self,books_dir="data/578 Livros",corpus_dir=None,per_cycle=20,growth=0,max_chars=48000):
         from ..knowledge.epubforager import EpubFeeder
-        corpus_dir=corpus_dir or Path("data/livros"); feeder=EpubFeeder(books_dir,corpus_dir,self.root/"epub_work"); self.feeders.append((feeder,per_cycle,growth)); return feeder
-    def attach_hf(self,repo_id="Itau-Unibanco/Aurora-PT",corpus_dir=None,per_cycle=20,growth=0,split="train",text_field="text",title_field=None,config=None):
-        from ..knowledge.hfforager import HFFeeder
-        corpus_dir=corpus_dir or Path("data/aurora"); feeder=HFFeeder(repo_id,corpus_dir,self.root/"hf_work",split,text_field,title_field,config); self.feeders.append((feeder,per_cycle,growth)); return feeder
-    def attach_topics(self,topics,corpus_dir=None,per_cycle=10):
-        from ..knowledge.topicforager import WikipediaTopicFeeder
-        corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=WikipediaTopicFeeder(topics,corpus_dir,self.root/"topic_work"); self.feeders.append((feeder,per_cycle,0)); return feeder
-    def attach_technical_docs(self,per_cycle=4,corpus_dir=Path("data/curriculum")):
-        from ..knowledge.technicaldocs import TechnicalDocsFeeder
-        feeder=TechnicalDocsFeeder(corpus_dir,self.root/"technical_work"); self.feeders.append((feeder,per_cycle,0)); return feeder
+        corpus_dir=corpus_dir or Path("data/livros"); feeder=EpubFeeder(books_dir,corpus_dir,self.root/"epub_work",max_chars=max_chars); self.feeders.append((feeder,per_cycle,growth)); return feeder
     def _corpus_files(self,paths):
         """Expand paths to ingestible files, mirroring Corpus.load filters."""
         files=[]
@@ -43,6 +31,10 @@ class Lifecycle:
             candidates=[p] if p.is_file() else sorted(p.rglob("*")) if p.is_dir() else []
             for f in candidates:
                 if f.is_file() and f.suffix.lower() in {".txt",".md",".jsonl",".csv"} and not is_legacy_dialogue_source(f):
+                    parent=f.parent.name
+                    domain=f.parent.parent.name if parent in {"gerado","fontes"} else (parent or "geral")
+                    if domain.casefold() in RETIRED_DOMAINS:
+                        continue
                     files.append(f)
         return files
 
@@ -77,10 +69,13 @@ class Lifecycle:
         return corpus
 
     def _validation_entries(self,val_entries):
-        """Deterministic per-domain subset of the validation archive."""
+        """Deterministic per-domain subset of the validation archive (excluding retired domains)."""
         by_domain={}
         for entry in sorted(val_entries,key=lambda e:str(e.get("content_digest",""))):
-            by_domain.setdefault(str(entry.get("domain","geral")),[]).append(entry)
+            domain=str(entry.get("domain","geral"))
+            if domain.casefold() in RETIRED_DOMAINS:
+                continue
+            by_domain.setdefault(domain,[]).append(entry)
         return [entry for domain in sorted(by_domain) for entry in by_domain[domain][:self.eval_docs_per_domain]]
 
     def _validation_documents(self,val_entries,tokenizer):
@@ -89,21 +84,34 @@ class Lifecycle:
     def _sample_rehearsal(self,new_documents=(),limit=None,tokenizer=None,include_validation=True):
         train_entries,val_entries=self.replay.partition()
         val_digests={entry_content_digest(entry) for entry in val_entries}
-        new_digests={document.content_digest for document in new_documents if document.content_digest not in val_digests}
+        retired_digests={
+            entry_content_digest(entry)
+            for entry in train_entries
+            if str(entry.get("domain","geral")).casefold() in RETIRED_DOMAINS
+        }
+        excluded_digests=val_digests | retired_digests
+        new_digests={
+            document.content_digest
+            for document in new_documents
+            if document.content_digest not in excluded_digests
+            and document.domain.casefold() not in RETIRED_DOMAINS
+        }
         limit=self.replay_sample_size if limit is None else max(1,int(limit))
         if limit is None:
-            limit=max(1,len(train_entries))
+            limit=max(1,len(train_entries)-len(retired_digests))
         quotas={
-            "dialogo":min(max(1,limit//3),400) if limit>=3 else limit,
-            "programacao":min(limit//6,200),
-            "infra_redes":min(limit//6,200),
-            "linguagem":min(limit//10,100),
-            "semantica":min(limit//10,100),
+            "dialogo":min(max(1,limit//5),400) if limit>=5 else limit,
+            "livros":min(max(1,limit//4),500) if limit>=4 else limit,
+            "linguagem":min(limit//10,200),
+            "semantica":min(limit//10,200),
+            "raciocinio":min(limit//10,200),
+            "matematica":min(limit//30,60),
+            "ciencias":min(limit//30,60),
         }
         selected_entries=self.replay.sample_entries(
             limit=limit,
             quotas=quotas,
-            exclude_digests=val_digests,
+            exclude_digests=excluded_digests,
             include_digests=new_digests,
         )
         selected=self.replay.materialize(selected_entries,tokenizer)
@@ -113,15 +121,16 @@ class Lifecycle:
         domain_counts={}
         for document in selected:
             domain_counts[document.domain]=domain_counts.get(document.domain,0)+1
+        active_train=len(train_entries)-len(retired_digests)
         stats={
             "archive_documents":len(self.replay),
-            "training_documents_available":len(train_entries),
+            "training_documents_available":max(0,active_train),
             "validation_documents":len(validation_entries),
             "validation_archive_documents":len(val_entries),
             "replay_documents_selected":len(selected),
             "new_documents_selected":len(selected_ids & new_digests),
             "replay_domain_counts":domain_counts,
-            "replay_coverage":len(selected)/max(len(train_entries),1),
+            "replay_coverage":len(selected)/max(active_train,1),
         }
         return selected,validation_documents,stats
 
@@ -270,7 +279,7 @@ class Lifecycle:
             if stage.name=="dialogue": stage_log=f"[train:dialogue] token_loss={domain_metrics[stage.name]['train_loss']:.4f}"
             if "eval_loss" in domain_metrics[stage.name]: stage_log+=f" token_eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}" if stage.name=="dialogue" else f" eval_loss={domain_metrics[stage.name]['eval_loss']:.4f}"
             print(f"{stage_log} seqs={len(stage_items)} updates={stage_updates}",flush=True)
-        uncovered_domains=sorted({document.domain for document in train_docs}-trained_domains)
+        uncovered_domains=sorted({document.domain for document in train_docs if document.domain.casefold() not in RETIRED_DOMAINS}-trained_domains)
         for domain in uncovered_domains:
             domain_docs=[document for document in train_docs if document.domain==domain]
             domain_corpus=self._corpus(domain_docs,self.root/"knowledge-unmapped"/domain)

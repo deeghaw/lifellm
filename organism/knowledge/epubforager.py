@@ -89,8 +89,9 @@ class EpubFeeder:
     Mantém cursor persistente (livro, capítulo, arquivo emitido) para retomar
     de onde parou entre sessões. Cada feed() grava um feed-XXXXX.txt no corpus.
     """
-    def __init__(self,books_dir:Path|str="data/578 Livros",corpus_dir:Path|str="data/livros",work_dir:Path|str="runs/organism/epub_work"):
+    def __init__(self,books_dir:Path|str="data/578 Livros",corpus_dir:Path|str="data/livros",work_dir:Path|str="runs/organism/epub_work",max_chars:int=48000):
         self.books_dir=Path(books_dir); self.corpus_dir=Path(corpus_dir); self.corpus_dir.mkdir(parents=True,exist_ok=True)
+        self.max_chars=max(500,int(max_chars))
         base=Path(work_dir); base.mkdir(parents=True,exist_ok=True); source=source_key(self.books_dir)
         tag=hashlib.sha1(source.encode()).hexdigest()[:10]; marker=base/"source.json"
         if marker.exists() and json.loads(marker.read_text(encoding="utf-8")).get("books")!=source:
@@ -135,11 +136,12 @@ class EpubFeeder:
             return (book_path.stem,title,text[:max_chars])
         return None
 
-    def feed(self,n_items:int=5,max_chars:int=20000)->list[Path]:
+    def feed(self,n_items:int=20,max_chars:int|None=None)->list[Path]:
         """Libera até n_items capítulos (de um ou mais livros) como um arquivo de texto."""
+        limit=self.max_chars if max_chars is None else max(500,int(max_chars))
         parts=[]
         while len(parts)<n_items and self.remaining():
-            item=self._next_chapter(max_chars)
+            item=self._next_chapter(limit)
             if item is None: break
             book,title,text=item; parts.append((book,title,text))
         if not parts: return []

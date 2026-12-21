@@ -12,17 +12,20 @@ class CurriculumStage:
     description: str
 
 
+# External web/dataset tracks and removed technical tracks retired in favor of
+# the basic project curriculum and Drive books.
+RETIRED_EXTERNAL_DOMAINS = frozenset({"wikipedia", "aurora", "fineweb"})
+RETIRED_CURRICULUM_DOMAINS = frozenset({"programacao", "infra_redes"})
+RETIRED_DOMAINS = RETIRED_EXTERNAL_DOMAINS | RETIRED_CURRICULUM_DOMAINS
+
 # Primary language stages come first so basic comprehension is formed early;
-# dialogue closes the cycle with the largest weight, keeping conversation fresh.
-# The two technical tracks keep strong budgets between them.
+# Drive books (livros) absorb rapidly before dialogue closes the cycle with
+# the largest weight, keeping conversation fresh.
 DEFAULT_CURRICULUM = [
-    CurriculumStage("foundation", ["linguagem", "ptbr"], 0.9, "vocabulário, gramática, perguntas e respostas simples em português"),
-    CurriculumStage("semantics", ["semantica", "linguagem"], 1.0, "relações, sinônimos, contexto e significado em diálogo"),
-    CurriculumStage("reasoning", ["raciocinio", "matematica", "ciencias"], 0.8, "aritmética contextual, silogismos, analogias e lógica"),
-    CurriculumStage("knowledge", ["wikipedia", "aurora", "fineweb", "ciencias", "semantica"], 0.6, "conhecimento geral como apoio ao foco técnico"),
-    CurriculumStage("programacao", ["programacao"], 1.8, "programação em português, Python, algoritmos e engenharia de software"),
-    CurriculumStage("infra_redes", ["infra_redes"], 1.8, "redes, protocolos, infraestrutura, operação e segurança defensiva"),
-    CurriculumStage("livros", ["livros"], 0.6, 'leitura do acervo EPUB como conteúdo de apoio'),
+    CurriculumStage("foundation", ["linguagem", "ptbr"], 1.0, "vocabulário, gramática, perguntas e respostas simples em português"),
+    CurriculumStage("semantics", ["semantica", "linguagem"], 1.2, "relações, sinônimos, contexto e significado em diálogo"),
+    CurriculumStage("reasoning", ["raciocinio", "matematica", "ciencias"], 1.0, "aritmética contextual, silogismos, analogias e lógica"),
+    CurriculumStage("livros", ["livros"], 2.2, "leitura acelerada do acervo EPUB da pasta do Drive"),
     CurriculumStage("dialogue", ["dialogo"], 2.8, "prática intensiva de conversação compreensível em português"),
 ]
 
