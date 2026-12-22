@@ -25,6 +25,27 @@ def default_output_dir(fallback: str | Path = "runs/organism") -> Path:
     return root / "organism" / "runs" if root else Path(fallback)
 
 
+def default_cache_dir(output_dir: str | Path | None = None) -> Path:
+    """Pasta local para caches de treino (replay, índices de arquivos).
+
+    Quando a saída fica no Drive, o cache vai para ``runs/organism-cache`` na
+    pasta do projeto para não consumir a cota do Drive; saídas locais mantêm o
+    cache junto dos checkpoints. ``ORGANISM_CACHE_DIR`` sobrepõe o padrão.
+    """
+    env = os.environ.get("ORGANISM_CACHE_DIR")
+    if env:
+        return Path(env)
+    out = Path(output_dir) if output_dir is not None else default_output_dir()
+    root = drive_root()
+    if root is not None:
+        try:
+            Path(out).resolve().relative_to(Path(root).resolve())
+        except (OSError, ValueError):
+            return Path(out)
+        return Path(__file__).resolve().parents[2] / "runs" / "organism-cache"
+    return Path(out)
+
+
 def default_drive_data_dir(*parts: str, fallback: str | Path | None = None) -> Path | None:
     root = drive_root()
     if root is None:

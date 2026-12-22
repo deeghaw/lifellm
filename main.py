@@ -2,7 +2,7 @@ from __future__ import annotations
 import argparse, json
 from pathlib import Path
 from organism.core.lifecycle import Lifecycle
-from organism.core.paths import default_output_dir
+from organism.core.paths import default_cache_dir, default_output_dir
 from organism.core.runlock import TrainingRunLock
 from organism.evolution.engine import run_generations
 from organism.cognition.dialogue import chat
@@ -31,13 +31,14 @@ def main():
     fd=sub.add_parser("fetch-dump"); fd.add_argument("--url",default="https://dumps.wikimedia.org/ptwiki/latest/ptwiki-latest-pages-articles-multistream.xml.bz2"); fd.add_argument("--out",default="data/dumps")
     a=p.parse_args()
     if getattr(a,"out",None) is None: a.out=str(default_output_dir())
-    if a.cmd=="current": print(Lifecycle(a.out).current_id() or ""); return
+    cache_root=str(default_cache_dir(a.out))
+    if a.cmd=="current": print(Lifecycle(a.out,cache_root=cache_root).current_id() or ""); return
     if a.cmd=="chat": print(chat(a.checkpoint,a.message,root=a.out)); return
     if a.cmd=="fetch-dump":
         from organism.knowledge.wikidump import download_dump
         dest=Path(a.out)/Path(a.url).name; print(json.dumps({"file":str(download_dump(a.url,dest))},ensure_ascii=False)); return
     def _lc():
-        lc=Lifecycle(a.out,max_layers=getattr(a,"max_layers",64),max_d_model=getattr(a,"max_d_model",512),max_d_ff=getattr(a,"max_d_ff",8192),replay_sample_size=getattr(a,"replay_sample_size",2000),growth_distill_batches=getattr(a,"growth_distill_batches",100),epoch_max_batches=getattr(a,"epoch_max_batches",None),eval_docs_per_domain=getattr(a,"eval_docs_per_domain",512),curriculum_order=getattr(a,"content_order",None))
+        lc=Lifecycle(a.out,cache_root=cache_root,max_layers=getattr(a,"max_layers",64),max_d_model=getattr(a,"max_d_model",512),max_d_ff=getattr(a,"max_d_ff",8192),replay_sample_size=getattr(a,"replay_sample_size",2000),growth_distill_batches=getattr(a,"growth_distill_batches",100),epoch_max_batches=getattr(a,"epoch_max_batches",None),eval_docs_per_domain=getattr(a,"eval_docs_per_domain",512),curriculum_order=getattr(a,"content_order",None))
         if getattr(a,"epub_dir",None): lc.attach_epub(a.epub_dir,Path("data/livros"),a.epub_per_cycle,a.epub_growth,max_chars=a.epub_max_chars)
         if getattr(a,"wiki_dump",None):
             src=a.wiki_dump
@@ -61,7 +62,7 @@ def main():
                     results=lc.evolve_cycles(a.data,a.cycles,a.steps,a.grow_every,a.grow_mode,a.grow_delta,a.grow_repeat,a.grow_boost)
         except RuntimeError as exc: raise SystemExit(str(exc)) from exc
         print(json.dumps(results,ensure_ascii=False)); return
-    lc=Lifecycle(a.out)
+    lc=Lifecycle(a.out,cache_root=cache_root)
     if a.cmd=="genesis":
         model,genome,tokenizer=lc.genesis(a.data); _,genome,metrics=lc.cycle(genome.organism_id,a.data,a.steps); print(json.dumps({"id":genome.organism_id,"metrics":metrics},ensure_ascii=False))
     elif a.cmd=="cycle":

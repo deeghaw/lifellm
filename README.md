@@ -31,7 +31,7 @@ Para usar uma GPU NVIDIA, instale a versão de PyTorch com CUDA compatível com 
 - **Currículo básico local:** `data/curriculum`, com trilhas de linguagem, semântica, raciocínio, matemática, ciências e diálogo.
 - **Livros EPUB (pasta do Drive):** selecione a pasta do acervo (por padrão `G:\Meu Drive\578 Livros` quando o Drive está montado). O forrageador percorre capítulos com cursor persistente, usando 20 capítulos por ciclo e até 48.000 caracteres por capítulo por padrão.
 
-As fontes externas (Wikipédia, dump, Hugging Face e raspagem web) foram removidas para manter o forrageador focado no material da pasta do Drive e no currículo básico do projeto. Os conectores gravam o conteúdo em `data/` e o estado de aquisição em `runs/organism/`. Os arquivos locais e checkpoints ficam fora do git.
+As fontes externas (Wikipédia, dump, Hugging Face e raspagem web) foram removidas para manter o forrageador focado no material da pasta do Drive e no currículo básico do projeto. Os conectores gravam o conteúdo em `data/` e o estado de aquisição em `runs/organism/`. Quando o Drive está montado, só os dados consolidados do modelo (checkpoints, relatórios e cursores) vão para `organism/runs` no Drive; o replay e os demais caches ficam na pasta do projeto (`runs/organism-cache/`, ou `ORGANISM_CACHE_DIR`) para não consumir a cota do Drive. Os arquivos locais e checkpoints ficam fora do git.
 O comando de treino mantém um bloqueio por pasta de saída para impedir que dois processos escrevam no mesmo checkpoint ao mesmo tempo.
 
 ## Linha de comando
@@ -50,7 +50,7 @@ Treine com o currículo e a biblioteca EPUB da pasta do Drive:
 python main.py develop --data data\curriculum --epub-dir "data\578 Livros" --epub-per-cycle 20 --epub-max-chars 48000 --steps 100 --cycles 10
 ```
 
-Use `--cycles` omitido para continuar até interrupção. O aplicativo oferece a opção de parada segura entre ciclos. Para retomar, execute o mesmo comando; os checkpoints, cursores e replay são persistidos.
+Use `--cycles` omitido para continuar até interrupção. O aplicativo oferece a opção de parada segura entre ciclos. Para retomar, execute o mesmo comando; os checkpoints e cursores são persistidos, e o replay é reconstruído a partir do corpus quando o cache local não existe.
 
 Consulte o organismo atual com `python main.py current`. Para conversar com um checkpoint, use `python main.py chat --checkpoint ID --message "Olá"`.
 
@@ -74,7 +74,7 @@ Parâmetros úteis:
 | `--eval-docs-per-domain` | documentos de validação por domínio | 512 |
 | `--cycles` | ciclos a executar; se omitido, continua | contínuo |
 | `--epub-per-cycle` / `--epub-growth` / `--epub-max-chars` | capítulos EPUB, aumento por geração e caracteres por capítulo | 20 / 0 / 48000 |
-| `--out` | diretório de checkpoints, replay e estado | `runs/organism` |
+| `--out` | diretório de checkpoints, relatórios e estado | `runs/organism` |
 
 ## Crescimento incremental e preservação do aprendizado
 
@@ -92,7 +92,7 @@ As camadas antigas são copiadas, e as unidades novas começam como identidade p
 
 O parâmetro `--grow-every` controla a frequência. Crescimento só é aceito com dados fixos de validação e exemplos de replay. Isso adapta crescimento progressivo, expansão por profundidade e largura, morfismo funcional por identidade e replay para aprendizado contínuo. Não é uma implementação do Progressive Growing of GANs, que foi proposto para GANs e resolução de imagens.
 
-O replay é persistido de forma particionada em `runs/organism/replay/`: `index.json` guarda metadados (digests, domínio, origem, arquivo e linha do shard) e `shards/shard_*.jsonl` guardam texto e ids de token já codificados. Como o vocabulário só cresce por acréscimo, os ids permanecem válidos entre ciclos e o treino não retokeniza o acervo. Arquivos-fonte já ingeridos são reconhecidos por tamanho e data de modificação, então cada ciclo lê apenas conteúdo novo. Entradas migradas de um `replay.json` antigo não têm ids e são codificadas sob demanda em memória. Um replay antigo em `replay.json` é importado automaticamente na primeira carga. `Corpus.load` ainda tem o teto de 100 mil documentos por chamada; fontes maiores precisam ser processadas em lotes. O uso de memória do índice cresce com o conteúdo; para escala maior, o índice deve migrar para um armazenamento próprio. Ao fim de cada ciclo, maturação e crescimento, o lifecycle libera caches derivados (ids tokenizados em memória, cache de encoding e cache de tensores CUDA não utilizados) sem tocar no replay, nos checkpoints ou no estado do otimizador — liberar memória entre ciclos não prejudica o modelo em desenvolvimento, pois todo o conhecimento persistido está em disco. A avaliação mede retenção observável nos domínios testados, não consciência nem propriedades biológicas.
+O replay é persistido de forma particionada em `<cache>/replay/` (`runs/organism-cache/replay/` quando a saída fica no Drive, ou `<out>/replay/` em execuções locais): `index.json` guarda metadados (digests, domínio, origem, arquivo e linha do shard) e `shards/shard_*.jsonl` guardam texto e ids de token já codificados. Como o vocabulário só cresce por acréscimo, os ids permanecem válidos entre ciclos e o treino não retokeniza o acervo. Arquivos-fonte já ingeridos são reconhecidos por tamanho e data de modificação, então cada ciclo lê apenas conteúdo novo. Entradas migradas de um `replay.json` antigo não têm ids e são codificadas sob demanda em memória. Um replay antigo em `replay.json` é importado automaticamente na primeira carga. `Corpus.load` ainda tem o teto de 100 mil documentos por chamada; fontes maiores precisam ser processadas em lotes. O uso de memória do índice cresce com o conteúdo; para escala maior, o índice deve migrar para um armazenamento próprio. Ao fim de cada ciclo, maturação e crescimento, o lifecycle libera caches derivados (ids tokenizados em memória, cache de encoding e cache de tensores CUDA não utilizados) sem tocar no replay, nos checkpoints ou no estado do otimizador — liberar memória entre ciclos não prejudica o modelo em desenvolvimento, pois todo o conhecimento persistido está em disco. A avaliação mede retenção observável nos domínios testados, não consciência nem propriedades biológicas.
 
 ## Pastas importantes
 
@@ -100,6 +100,7 @@ O replay é persistido de forma particionada em `runs/organism/replay/`: `index.
 - `organism/learning/`: preparação de sequências, replay e treino.
 - `organism/core/lifecycle.py`: ciclos, maturação e crescimento.
 - `tools/windows_app.py`: interface desktop para Windows.
-- `runs/organism/`: checkpoints, relatórios, replay e cursores locais.
+- `runs/organism/`: checkpoints, relatórios e cursores locais.
+- `runs/organism-cache/`: replay e caches de treino quando a saída fica no Drive (configurável com `ORGANISM_CACHE_DIR`).
 
 Os benchmarks são heurísticos e não constituem medida de inteligência. Respeite as licenças e termos das fontes escolhidas.

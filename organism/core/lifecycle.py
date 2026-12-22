@@ -17,15 +17,15 @@ from ..storage.checkpoints import CheckpointStore, Genome
 from ..neural.model import OrganismModel
 
 class Lifecycle:
-    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=2000,growth_distill_batches=100,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512,curriculum_order=None):
-        self.root=Path(root); self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=ordered_curriculum(curriculum_order); self.replay=ShardedReplay.load(self.root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None or int(replay_sample_size)<=0 else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None or int(growth_distill_batches)<=0 else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
+    def __init__(self,root="runs",architecture=None,max_layers=64,max_d_model=512,max_d_ff=8192,replay_sample_size=2000,growth_distill_batches=100,growth_tolerance=0.05,epoch_max_batches=None,eval_docs_per_domain=512,curriculum_order=None,cache_root=None):
+        self.root=Path(root); self.cache_root=Path(cache_root) if cache_root is not None else self.root; self.store=CheckpointStore(self.root/"checkpoints"); self.factory=OrganismFactory(self.store); self.device="cuda" if torch.cuda.is_available() else "cpu"; self.architecture=architecture or {"d_model":64,"n_heads":4,"n_layers":2,"d_ff":256,"max_seq_len":128,"dropout":0.1}; self.max_layers=max_layers; self.max_d_model=max_d_model; self.max_d_ff=max_d_ff; self.curriculum_stages=ordered_curriculum(curriculum_order); self.replay=ShardedReplay.load(self.cache_root/"replay"); removed=self.replay.prune_legacy_dialogue(); self.replay_sample_size=None if replay_sample_size is None or int(replay_sample_size)<=0 else max(1,int(replay_sample_size)); self.growth_distill_batches=None if growth_distill_batches is None or int(growth_distill_batches)<=0 else max(1,int(growth_distill_batches)); self.growth_tolerance=max(0.0,float(growth_tolerance)); self.epoch_max_batches=None if epoch_max_batches is None else max(1,int(epoch_max_batches)); self.eval_docs_per_domain=max(1,int(eval_docs_per_domain)); self.state_path=self.root/"current.json"; self.feeders=[]; self.last_growth_result={}
         if removed: print(f"[replay] removidos {removed} exemplos de dialogo legado com respostas incorretas",flush=True)
     def attach_epub(self,books_dir="data/578 Livros",corpus_dir=None,per_cycle=20,growth=0,max_chars=48000):
         from ..knowledge.epubforager import EpubFeeder
         corpus_dir=corpus_dir or Path("data/livros"); feeder=EpubFeeder(books_dir,corpus_dir,self.root/"epub_work",max_chars=max_chars); self.feeders.append((feeder,per_cycle,growth)); return feeder
     def attach_dump(self,dump_path,corpus_dir=None,per_cycle=20,growth=0,max_chars=20000):
         from ..knowledge.wikidump import DumpFeeder
-        corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=DumpFeeder(dump_path,corpus_dir,self.root/"wiki_work",max_chars=max_chars); self.feeders.append((feeder,per_cycle,growth)); return feeder
+        corpus_dir=corpus_dir or Path("data/wikipedia"); feeder=DumpFeeder(dump_path,corpus_dir,Path("data/wiki_work"),max_chars=max_chars); self.feeders.append((feeder,per_cycle,growth)); return feeder
     def _corpus_files(self,paths):
         """Expand paths to ingestible files, mirroring Corpus.load filters."""
         files=[]
@@ -148,7 +148,7 @@ class Lifecycle:
         for domain,domain_documents in sorted(grouped.items()):
             if capture_routing:
                 model.reset_moe_routing_stats()
-            items=sequences(self._corpus(domain_documents,self.root/"evaluation"),tokenizer,model.config.max_seq_len)
+            items=sequences(self._corpus(domain_documents,self.cache_root/"evaluation"),tokenizer,model.config.max_seq_len)
             if not items:
                 continue
             losses[domain]=trainer.evaluate(
@@ -241,8 +241,8 @@ class Lifecycle:
         self.replay.add(new_corpus,"cycle",parent_tokenizer)
         if loaded_files: self.replay.mark_files(loaded_files)
         train_docs,eval_docs,replay_metrics=self._sample_rehearsal(new_docs,tokenizer=parent_tokenizer)
-        train_corpus=self._corpus(train_docs,self.root/"knowledge")
-        eval_corpus=self._corpus(eval_docs,self.root/"evaluation")
+        train_corpus=self._corpus(train_docs,self.cache_root/"knowledge")
+        eval_corpus=self._corpus(eval_docs,self.cache_root/"evaluation")
         print(f"[cycle] replay={len(train_docs)} docs ({len(eval_docs)} validacao, {len(new_docs)} novos) | +{added} tokens | vocab={len(parent_tokenizer.vocab)}",flush=True)
         architecture=dict(parent_genome.architecture); architecture["vocab_size"]=len(parent_tokenizer.vocab)
         if added:
@@ -286,7 +286,7 @@ class Lifecycle:
         uncovered_domains=sorted({document.domain for document in train_docs if document.domain.casefold() not in RETIRED_DOMAINS}-trained_domains)
         for domain in uncovered_domains:
             domain_docs=[document for document in train_docs if document.domain==domain]
-            domain_corpus=self._corpus(domain_docs,self.root/"knowledge-unmapped"/domain)
+            domain_corpus=self._corpus(domain_docs,self.cache_root/"knowledge-unmapped"/domain)
             domain_items=sequences(domain_corpus,parent_tokenizer,model.config.max_seq_len,cache=encoded_cache)
             if not domain_items: continue
             data=SequenceDataset(domain_items,model.config.max_seq_len)
@@ -308,7 +308,7 @@ class Lifecycle:
     def mature(self,parent_id,steps=50):
         model,genome,tokenizer,training=self.store.load_generation(parent_id,self.device)
         replay_docs,_,replay_metrics=self._sample_rehearsal(tokenizer=tokenizer,include_validation=False)
-        corpus=self._corpus(replay_docs,self.root/"replay-train")
+        corpus=self._corpus(replay_docs,self.cache_root/"replay-train")
         data=SequenceDataset(sequences(corpus,tokenizer,model.config.max_seq_len),model.config.max_seq_len)
         trainer=Trainer(model); self._restore_training(trainer,training,model,model)
         maturation_loss,maturation_updates=self._train_with_budget(trainer,data,max(1,int(steps)),max(1,steps//20))
@@ -517,7 +517,7 @@ class Lifecycle:
         train_docs,validation_docs,replay_metrics=self._sample_rehearsal(tokenizer=tokenizer)
         preservation_error=self._growth_probe_error(model,grown,tokenizer,train_docs or validation_docs)
         before=self._evaluate_domains(model,tokenizer,validation_docs)
-        training_corpus=self._corpus(train_docs,self.root/"growth-replay")
+        training_corpus=self._corpus(train_docs,self.cache_root/"growth-replay")
         train_items=sequences(training_corpus,tokenizer,grown.config.max_seq_len)
         trainer=Trainer(grown,device=self.device)
         self._restore_training(trainer,training,model,grown)

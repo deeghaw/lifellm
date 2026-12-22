@@ -290,6 +290,32 @@ def test_source_key_uses_stable_drive_and_repo_keys(tmp_path, monkeypatch):
     assert organism_paths.source_key(repo_file) == "repo:data/curriculum/sample.md"
 
 
+def test_default_cache_dir_keeps_drive_cache_in_project(tmp_path, monkeypatch):
+    from organism.core import paths as organism_paths
+    drive = tmp_path / "drive"
+    monkeypatch.setattr(organism_paths, "drive_root", lambda: drive)
+    out = drive / "organism" / "runs"
+    expected = Path(organism_paths.__file__).resolve().parents[2] / "runs" / "organism-cache"
+    assert organism_paths.default_cache_dir(out) == expected
+    local = tmp_path / "local" / "runs"
+    assert organism_paths.default_cache_dir(local) == local
+    monkeypatch.setattr(organism_paths, "drive_root", lambda: None)
+    assert organism_paths.default_cache_dir(out) == out
+
+
+def test_lifecycle_splits_checkpoint_root_from_cache(tmp_path):
+    root = tmp_path / "drive" / "runs"
+    cache = tmp_path / "local" / "cache"
+    lifecycle = Lifecycle(
+        root,
+        cache_root=cache,
+        architecture={"d_model": 8, "n_heads": 2, "n_layers": 1, "d_ff": 16, "max_seq_len": 16, "dropout": 0.0},
+    )
+    assert lifecycle.store.root == root / "checkpoints"
+    assert lifecycle.replay.root == cache / "replay"
+    assert lifecycle.state_path == root / "current.json"
+
+
 def test_growth_trains_new_layer_and_versions_checkpoint():
     with tempfile.TemporaryDirectory() as directory:
         corpus = Path(directory) / "corpus" / "linguagem"
